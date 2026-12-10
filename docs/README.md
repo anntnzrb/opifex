@@ -4,14 +4,14 @@ A self-contained chart comparing coding model configurations using Artificial An
 
 ```sh
 bun install
-bun run refresh     # Fetch a new public AA catalog snapshot into data/
+bun run refresh     # Fetch a new public AA evaluation snapshot into data/
 bun run dev         # Build and serve at http://localhost:3000
 bun run build       # Open dist/opifex.html in a browser
 bun run check-live  # Validate live data without writing a snapshot
 bun run check       # Typecheck, Effect diagnostics, lint, format, tests, build
 ```
 
-Snapshots are not tracked in git: every checkout or deployment runs `bun run refresh` before building. Refresh and the live check require network access but no API key. Refresh validates the AA catalog and methodology, checks population against the last snapshot, and atomically publishes a timestamped snapshot without overwriting earlier ones. Build also writes the per-model elbow table to `dist/elbows.md`. The chart also runs offline as a file. `bun run dev` serves the built chart over HTTP, listening on all interfaces. Set `PORT` to change the port. The **Refresh data** button fetches and builds a new snapshot and updates the current view without reloading; it is available when the chart is served by this app. Other open tabs do not update automatically. Rebuild and reload after changing source files.
+Snapshots are not tracked in git: every checkout or deployment runs `bun run refresh` before building. Refresh and the live check require network access but no API key. Refresh validates the AA evaluation data and methodology, checks population against the last snapshot, and atomically publishes a timestamped snapshot without overwriting earlier ones. Build also writes the per-model elbow table to `dist/elbows.md`. The chart also runs offline as a file. `bun run dev` serves the built chart over HTTP, listening on all interfaces. Set `PORT` to change the port. The **Refresh data** button fetches and builds a new snapshot and updates the current view without reloading; it is available when the chart is served by this app. Other open tabs do not update automatically. Rebuild and reload after changing source files.
 
 The chart and build share the scoring and elbow calculations in `src/core/`. The snapshot records the AA methodology and its source; local conventions are in `config/rules.json`.
 
@@ -23,7 +23,7 @@ Type-aware lint remains enabled across the project. UI files have a scoped excep
 
 `.github/workflows/check.yml` runs `bun run check` on pushes to `main` and on pull requests. It builds from the recorded snapshot in `test/fixtures/`, so it does not depend on AA being reachable.
 
-`.github/workflows/pages.yml` publishes the chart to GitHub Pages on pushes to `main`, every four hours, and on demand. It seeds `data/` with the recorded snapshot as the population baseline and runs `bun run refresh`. Each deployment includes `version.txt` with the SHA-256 of the AA catalog and methodology; a scheduled run that finds the same hashes on the live site skips the build and deploy. Otherwise it runs `bun run build` and deploys `dist/opifex.html` as the site index and `dist/elbows.md` at `/elbows.md`. If the refresh fails, the run stops and the previous deployment stays online. The published page hides the **Refresh data** button because the static host has no refresh endpoint. In the repository settings, set **Pages → Source** to **GitHub Actions**.
+`.github/workflows/pages.yml` publishes the chart to GitHub Pages on pushes to `main`, every four hours, and on demand. It seeds `data/` with the recorded snapshot as the population baseline and runs `bun run refresh`. Each deployment includes `version.txt` with the SHA-256 of the AA evaluation data and methodology; a scheduled run that finds the same hashes on the live site skips the build and deploy. Otherwise it runs `bun run build` and deploys `dist/opifex.html` as the site index and `dist/elbows.md` at `/elbows.md`. If the refresh fails, the run stops and the previous deployment stays online. The published page hides the **Refresh data** button because the static host has no refresh endpoint. In the repository settings, set **Pages → Source** to **GitHub Actions**.
 
 ## License
 

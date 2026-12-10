@@ -1,118 +1,159 @@
-import { Predicate, Schema } from "effect";
-import { snapshotSchema, validateSnapshot, type Methodology } from "./schema.ts";
+import { Schema } from "effect";
+import {
+  activeTerminalBenchKey,
+  evaluationKeys,
+  validateSnapshot,
+  type EvaluationKey,
+  type Methodology,
+  type Snapshot,
+} from "./schema.ts";
 
-const optionalNumber = Schema.optionalKey(Schema.NullOr(Schema.Finite));
-const rawTokens = Schema.Struct({
-  input: Schema.Finite,
-  answer: optionalNumber,
-  reasoning: optionalNumber,
-  cacheableInput: optionalNumber,
+export const evaluationApiSlugs: Readonly<Record<EvaluationKey, string>> = {
+  briefcase: "aa-briefcase",
+  automationBench: "automationbench-aa",
+  gdpPdf: "gdp-pdf",
+  frontierCode20: "frontiercode-2-0",
+  terminalBench40: "terminalbench-4-0",
+  terminalBench41: "terminalbench-4-1",
+  terminalBenchScience: "terminal-bench-science",
+  critptAgenticHard: "critpt-v2-hard",
+  omniscience: "omniscience",
+  hleDiamond: "hle-diamond",
+};
+
+export function evaluationApiUrl(key: EvaluationKey): string {
+  return `https://artificialanalysis.ai/api/evaluations/${evaluationApiSlugs[key]}/models`;
+}
+
+const apiTokens = Schema.Struct({
+  inputTokens: Schema.Finite,
+  answerTokens: Schema.Finite,
+  reasoningTokens: Schema.Finite,
+  outputTokens: Schema.Finite,
 });
-const rawRow = Schema.Struct({
+const apiCost = Schema.Struct({
+  nonCacheInput: Schema.Finite,
+  cacheRead: Schema.Finite,
+  cacheWrite: Schema.Finite,
+  output: Schema.Finite,
+});
+const apiModel = Schema.Struct({
+  id: Schema.String,
   slug: Schema.String,
   shortName: Schema.String,
   release: Schema.Struct({ name: Schema.String, slug: Schema.String }),
   creator: Schema.Struct({ name: Schema.String, color: Schema.String }),
   isOpenWeights: Schema.Boolean,
-  releaseDate: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  frontierCode20: Schema.Finite,
-  terminalBench40: optionalNumber,
-  terminalBench41: optionalNumber,
-  omniscience: optionalNumber,
-  price1mInputTokens: optionalNumber,
-  price1mOutputTokens: optionalNumber,
-  cacheHitPrice: optionalNumber,
-  cacheWritePrice: optionalNumber,
-  cacheHitRate: optionalNumber,
-  medianCanonicalAnswerOutputSpeed: optionalNumber,
-  canonicalEvalTokenCounts: Schema.optionalKey(
-    Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown)),
-  ),
+  releaseDate: Schema.NullOr(Schema.String),
+  score: Schema.Finite,
+  tokenCounts: Schema.optionalKey(Schema.NullOr(apiTokens)),
+  evalCost: Schema.optionalKey(Schema.NullOr(apiCost)),
+  evalTimePerTask: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  cacheHitRate: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
 });
-const catalogSchema = Schema.Struct({ models: Schema.Array(Schema.Unknown) });
-const relevantEvaluations = new Set([
-  "briefcase",
-  "automationBench",
-  "gdpPdf",
-  "frontierCode20",
-  "terminalBench40",
-  "terminalBench41",
-  "terminalBenchScience",
-  "critptAgenticHard",
-  "omniscience",
-  "hleDiamond",
-]);
-
-export function manifestFromPage(html: string): { readonly path: string; readonly key: string } {
-  const scripts = html.matchAll(/self\.__next_f\.push\(\[1,("(?:\\.|[^"\\])*")\]\)/gu);
-  for (const script of scripts) {
-    if (script[1] === undefined) continue;
-    const frame: unknown = JSON.parse(script[1]);
-    if (typeof frame !== "string") continue;
-    const match = /"manifest":\{"path":"([^"\\]+)","key":"([0-9a-f]+)"\}/u.exec(frame);
-    if (match?.[1] !== undefined && match[2] !== undefined)
-      return { path: match[1], key: match[2] };
-  }
-  throw new Error("AA page contains no recognized catalog manifest");
-}
-
-// Web Crypto consumes an ArrayBuffer; it does not mutate the input.
-// oxlint-disable-next-line typescript/prefer-readonly-parameter-types
-export async function decodeCatalog(bytes: ArrayBuffer, keyHex: string): Promise<unknown> {
-  if (!/^(?:[0-9a-f]{32}|[0-9a-f]{48}|[0-9a-f]{64})$/u.test(keyHex))
-    throw new Error("Invalid catalog key");
-  const key = Uint8Array.fromHex(keyHex);
-  const iv = (await crypto.subtle.digest("SHA-256", key)).slice(0, 12);
-  const cryptoKey = await crypto.subtle.importKey("raw", key, "AES-GCM", false, ["decrypt"]);
-  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, cryptoKey, bytes);
-  return JSON.parse(new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(plain)))) as unknown;
-}
+const apiEvaluation = Schema.Array(apiModel);
+type ApiModel = typeof apiModel.Type;
+type EvaluationLookup = Readonly<Record<string, ApiModel>>;
+type EvaluationLookups = Readonly<Partial<Record<EvaluationKey, EvaluationLookup>>>;
 
 export function makeSnapshot(
-  catalog: unknown,
-  source: { readonly url: string; readonly fetched_at: string; readonly manifest_sha256: string },
+  payloads: Readonly<Partial<Record<EvaluationKey, unknown>>>,
+  source: Snapshot["source"],
   methodology: Methodology,
-) {
-  const models = Schema.decodeUnknownSync(catalogSchema)(catalog).models;
-  const rows = [];
-  for (const model of models) {
-    if (!Predicate.isObject(model)) throw new Error("Catalog contains an invalid model");
-    if (model["frontierCode20"] === null || model["frontierCode20"] === undefined) continue;
-    const row = Schema.decodeUnknownSync(rawRow)(model);
-    const counts: Record<
-      string,
-      {
-        input: number;
-        answer: number | null;
-        reasoning: number | null;
-        cacheableInput: number | null;
-      }
-    > = {};
-    for (const [key, rawValue] of Object.entries(row.canonicalEvalTokenCounts ?? {})) {
-      if (!relevantEvaluations.has(key)) continue;
-      const value = Schema.decodeUnknownSync(rawTokens)(rawValue);
-      counts[key] = {
-        input: value.input,
-        answer: value.answer ?? null,
-        reasoning: value.reasoning ?? null,
-        cacheableInput: value.cacheableInput ?? null,
-      };
+): Snapshot {
+  const terminalBenchKey = activeTerminalBenchKey(methodology.evaluations);
+  const requiredKeys = evaluationKeys.filter(
+    (key) => key === terminalBenchKey || (key !== "terminalBench40" && key !== "terminalBench41"),
+  );
+  const missing = requiredKeys.filter((key) => payloads[key] === undefined);
+  if (missing.length > 0) throw new Error(`AA evaluation data is missing: ${missing.join(", ")}`);
+  const evaluations: Partial<Record<EvaluationKey, Record<string, ApiModel>>> = {};
+  for (const key of requiredKeys) {
+    const rows = Schema.decodeUnknownSync(apiEvaluation)(payloads[key]);
+    const byId = new Map<string, ApiModel>();
+    for (const row of rows) {
+      if (byId.has(row.id))
+        throw new Error(`AA evaluation ${key} has duplicate configuration id: ${row.id}`);
+      byId.set(row.id, row);
     }
-    rows.push({
-      ...row,
-      releaseDate: row.releaseDate ?? null,
-      terminalBench40: row.terminalBench40 ?? null,
-      terminalBench41: row.terminalBench41 ?? null,
-      omniscience: row.omniscience ?? null,
-      price1mInputTokens: row.price1mInputTokens ?? null,
-      price1mOutputTokens: row.price1mOutputTokens ?? null,
-      cacheHitPrice: row.cacheHitPrice ?? null,
-      cacheWritePrice: row.cacheWritePrice ?? null,
-      cacheHitRate: row.cacheHitRate ?? null,
-      medianCanonicalAnswerOutputSpeed: row.medianCanonicalAnswerOutputSpeed ?? null,
-      canonicalEvalTokenCounts: counts,
-    });
+    evaluations[key] = Object.fromEntries(byId);
   }
-  if (rows.length === 0) throw new Error("Catalog has no FrontierCode scores");
-  return validateSnapshot(Schema.decodeSync(snapshotSchema)({ source, methodology, rows }));
+  const frontierRows = evaluations["frontierCode20"];
+  if (!frontierRows) throw new Error("AA evaluation data is missing frontierCode20");
+  const rows = Object.values(frontierRows).map((frontier) =>
+    makeRow(frontier, evaluations, methodology),
+  );
+  return validateSnapshot({ source, methodology, rows });
+}
+
+function makeRow(
+  frontier: ApiModel,
+  evaluations: EvaluationLookups,
+  methodology: Methodology,
+): Snapshot["rows"][number] {
+  const frontierTasks = methodology.evaluations.frontierCode20.taskCount;
+  const metrics: Record<string, Snapshot["rows"][number]["evaluations"][string]> = {};
+  for (const key of evaluationKeys) {
+    const rows = evaluations[key];
+    if (!rows) continue;
+    const row = rows[frontier.id];
+    const value = row ? evaluationMetrics(row) : undefined;
+    if (value) metrics[key] = value;
+  }
+  return {
+    slug: frontier.slug,
+    shortName: frontier.shortName,
+    release: frontier.release,
+    creator: frontier.creator,
+    isOpenWeights: frontier.isOpenWeights,
+    releaseDate: frontier.releaseDate,
+    frontierCode20: frontier.score,
+    terminalBench40: scoreFor(frontier, evaluations, "terminalBench40"),
+    terminalBench41: scoreFor(frontier, evaluations, "terminalBench41"),
+    omniscience: scoreFor(frontier, evaluations, "omniscience"),
+    outputSpeed: outputSpeed(frontier, frontierTasks),
+    cacheHitRate: evaluations["briefcase"]?.[frontier.id]?.cacheHitRate ?? null,
+    evaluations: metrics,
+  };
+}
+
+function evaluationMetrics(
+  row: Readonly<ApiModel>,
+): Snapshot["rows"][number]["evaluations"][string] | undefined {
+  if (!row.tokenCounts) return undefined;
+  return {
+    tokens: {
+      input: row.tokenCounts.inputTokens,
+      answer: row.tokenCounts.answerTokens,
+      reasoning: row.tokenCounts.reasoningTokens,
+    },
+    cost: row.evalCost
+      ? {
+          nonCacheInput: row.evalCost.nonCacheInput,
+          cacheRead: row.evalCost.cacheRead,
+          cacheWrite: row.evalCost.cacheWrite,
+          output: row.evalCost.output,
+        }
+      : null,
+  };
+}
+
+function scoreFor(
+  frontier: ApiModel,
+  evaluations: EvaluationLookups,
+  key: EvaluationKey,
+): number | null {
+  return evaluations[key]?.[frontier.id]?.score ?? null;
+}
+
+function outputSpeed(row: Readonly<ApiModel>, taskCount: number): number | null {
+  if (
+    row.tokenCounts === undefined ||
+    row.tokenCounts === null ||
+    row.evalTimePerTask === undefined ||
+    row.evalTimePerTask === null ||
+    row.evalTimePerTask <= 0
+  )
+    return null;
+  return row.tokenCounts.outputTokens / taskCount / row.evalTimePerTask;
 }

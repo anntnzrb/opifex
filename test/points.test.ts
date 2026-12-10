@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { Predicate, Schema } from "effect";
+import { Predicate } from "effect";
 import { points } from "../src/core/points.ts";
 import { score } from "../src/core/score.ts";
-import { snapshotSchema } from "../src/source/schema.ts";
+import { decodeSnapshot } from "../src/source/schema.ts";
 
 test("published snapshot yields the expected Opus cost and output tokens", async () => {
-  const snapshot = Schema.decodeUnknownSync(snapshotSchema)(
+  const snapshot = decodeSnapshot(
     await Bun.file("test/fixtures/aa-snapshot-2026-10-28.json").json(),
   );
   const result = points(snapshot);
@@ -19,7 +19,7 @@ test("published snapshot yields the expected Opus cost and output tokens", async
 });
 
 test("uses Terminal-Bench 4.1 when the methodology selects it", async () => {
-  const snapshot = Schema.decodeUnknownSync(snapshotSchema)(
+  const snapshot = decodeSnapshot(
     await Bun.file("test/fixtures/aa-snapshot-2026-10-28.json").json(),
   );
   const first = snapshot.rows[0];
@@ -38,9 +38,12 @@ test("uses Terminal-Bench 4.1 when the methodology selects it", async () => {
         ...first,
         terminalBench40: 0.1,
         terminalBench41: 0.6,
-        canonicalEvalTokenCounts: {
-          ...first.canonicalEvalTokenCounts,
-          terminalBench41: { input: 66, answer: 66, reasoning: 0, cacheableInput: null },
+        evaluations: {
+          ...first.evaluations,
+          terminalBench41: {
+            tokens: { input: 66, answer: 66, reasoning: 0 },
+            cost: { nonCacheInput: 66, cacheRead: 0, cacheWrite: 0, output: 66 },
+          },
         },
       },
     ],
@@ -53,7 +56,7 @@ test("uses Terminal-Bench 4.1 when the methodology selects it", async () => {
 
 test("all model elbow results match the reviewed baseline", async () => {
   const { elbowTable } = await import("../src/core/table.ts");
-  const snapshot = Schema.decodeUnknownSync(snapshotSchema)(
+  const snapshot = decodeSnapshot(
     await Bun.file("test/fixtures/aa-snapshot-2026-10-28.json").json(),
   );
   expect(elbowTable(legacyPoints(points(snapshot)))).toBe(
@@ -62,7 +65,7 @@ test("all model elbow results match the reviewed baseline", async () => {
 });
 
 test("all plotted values match the reviewed baseline", async () => {
-  const snapshot = Schema.decodeUnknownSync(snapshotSchema)(
+  const snapshot = decodeSnapshot(
     await Bun.file("test/fixtures/aa-snapshot-2026-10-28.json").json(),
   );
   const expected = (await Bun.file("test/fixtures/points.jsonl").text())
@@ -106,7 +109,7 @@ function legacyPoints(input: Readonly<ReturnType<typeof points>>): ReturnType<ty
 }
 
 test("Opifex Score applies local 60 / 20 / 20 weights", async () => {
-  const snapshot = Schema.decodeUnknownSync(snapshotSchema)(
+  const snapshot = decodeSnapshot(
     await Bun.file("test/fixtures/aa-snapshot-2026-10-28.json").json(),
   );
   const point = points(snapshot).find((item) => item.n === "Claude Haiku 5.5 (xhigh)");
@@ -116,7 +119,7 @@ test("Opifex Score applies local 60 / 20 / 20 weights", async () => {
 });
 
 test("task counts and coding weights flow from snapshot methodology", async () => {
-  const snapshot = Schema.decodeUnknownSync(snapshotSchema)(
+  const snapshot = decodeSnapshot(
     await Bun.file("test/fixtures/aa-snapshot-2026-10-28.json").json(),
   );
   const baseline = points(snapshot).find((point) => point.id === "claude-opus-5-5");

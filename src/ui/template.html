@@ -776,12 +776,11 @@
           <b>Cost and tokens follow the Y axis</b> by default. Each evaluation's per-task cost and
           output tokens use its current methodology task count. "Full Intelligence Index" uses the
           evaluations and weights in the current methodology. The index cost is always shown as a
-          reference column. Cost per task is recomputed from per-evaluation token counts: cacheable
-          input × measured cache-hit rate at the cache-read price, remaining input at the
-          cache-write price (or input price when unavailable), and reasoning plus answer tokens at
-          the output price, divided by that evaluation's task count. Output tokens / task are
-          computed the same way using reasoning plus answer tokens. Score per $ and per 100k tokens
-          use the current Y axis and only make sense among models that pass your min score. Elbow by
+          reference column. Cost per task uses Artificial Analysis's measured per-evaluation cost
+          breakdown: cache-read, non-cache input, cache-write, and output cost are divided by that
+          evaluation's task count; the chart groups non-cache input with cache write. Output tokens
+          / task are computed from reasoning plus answer tokens. Score per $ and per 100k tokens use
+          the current Y axis and only make sense among models that pass your min score. Elbow by
           model = within each selected model, configurations sorted by the current X axis;
           configurations worse and pricier than a cheaper configuration of the same model are greyed
           out; slope = extra points ÷ log10(x ratio) between consecutive non-dominated
@@ -813,8 +812,8 @@
           of the difference). The noise threshold is the only convention in these rules. The default
           is 2σ, the conventional level for calling a difference proven (about 95%); 1σ is available
           for an exploratory reading. Quadrant = AA's: the top-left quarter of the plot area, purely
-          geometric. Configurations without a published price, or with a $0 price, are not shown
-          (they cannot be placed on a cost axis). Selection is saved in the URL hash; AA's
+          geometric. Configurations without cost data, or with a $0 cost, are not shown (they cannot
+          be placed on a cost axis). Selection is saved in the URL hash; AA's
           <code>?models=</code> slugs also work.
         </p>
       </details>

@@ -1,11 +1,10 @@
 import { expect, test } from "bun:test";
-import { Schema } from "effect";
 import { points } from "../src/core/points.ts";
-import { snapshotSchema } from "../src/source/schema.ts";
+import { decodeSnapshot } from "../src/source/schema.ts";
 import { classifyPoints, createGroups, createPoints, type ScoredPoint } from "../src/ui/model.ts";
 
 async function uiPoints() {
-  const snapshot = Schema.decodeUnknownSync(snapshotSchema)(
+  const snapshot = decodeSnapshot(
     await Bun.file("test/fixtures/aa-snapshot-2026-10-28.json").json(),
   );
   return createPoints(points(snapshot));

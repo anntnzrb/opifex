@@ -31,7 +31,7 @@ jobs:
       - run: bun run refresh
       - id: pages
         uses: actions/configure-pages@v6
-      # Scheduled runs deploy only when the AA catalog or methodology changed
+      # Scheduled runs deploy only when the AA evaluation data or methodology changed
       # since the live deployment. Pushes and manual runs always deploy.
       - id: compare
         env:
@@ -39,7 +39,7 @@ jobs:
           SITE: ${{ steps.pages.outputs.base_url }}
         run: |
           latest=$(ls data/aa-snapshot-*.json | sort | tail -n 1)
-          version=$(jq -r '[.source.manifest_sha256, .methodology.source.sha256] | join(" ")' "$latest")
+          version=$(jq -r '[.source.data_sha256, .methodology.source.sha256] | join(" ")' "$latest")
           live=$(curl -fsSL "$SITE/version.txt?t=$(date +%s)" || true)
           if [ "$EVENT" = schedule ] && [ "$live" = "$version" ]; then
             echo "AA data unchanged; skipping deploy."

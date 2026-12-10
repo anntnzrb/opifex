@@ -30,14 +30,14 @@ This file describes the tool, the method and the current conclusions as they sta
 
 Run `bun install`, `bun run refresh` and `bun run build`, then open `dist/opifex.html` in a browser. The page is self-contained and works offline.
 
-Snapshots are not tracked in git, so every checkout fetches its own: `bun run refresh` writes a timestamped snapshot from the public AA catalog to `data/`, and `bun run build` writes the page and the per-model elbow table from the newest one. No API key is required. Run `bun run check` for the project checks. After refreshing, recheck the observations in [Results by model](#11-results-by-model); they describe the original snapshot.
+Snapshots are not tracked in git, so every checkout fetches its own: `bun run refresh` writes a timestamped snapshot from AA’s public evaluation endpoints to `data/`, and `bun run build` writes the page and the per-model elbow table from the newest one. No API key is required. Run `bun run check` for the project checks. After refreshing, recheck the observations in [Results by model](#11-results-by-model); they describe the original snapshot.
 
 ## 2. Files
 
 | Path | Purpose |
 | --- | --- |
 | `src/core/` | TypeScript cost, frontier and elbow calculations |
-| `src/source/` | AA catalog decoding and snapshot schema |
+| `src/source/` | AA evaluation ingestion and snapshot schema |
 | `src/refresh.ts` | Fetch and validate a new snapshot |
 | `src/build.ts` | Build the page and the elbow table |
 | `src/ui/` | Standalone chart template and bundled shared elbow logic |
@@ -49,20 +49,20 @@ Snapshots are not tracked in git, so every checkout fetches its own: `bun run re
 
 ## 3. Data source
 
-Benchmark data comes from **Artificial Analysis (AA)**; Opifex Score weights are a local preference. The snapshot records the methodology task counts, weights, source URL, retrieval time and content hash alongside the catalog data. The numerical observations below describe the original snapshot; refresh does not automatically revalidate those observations. The source of truth for each piece:
+Benchmark data comes from **Artificial Analysis (AA)**; Opifex Score weights are a local preference. The snapshot records the methodology task counts, weights, source URL, retrieval time and content hash alongside the evaluation data. The numerical observations below describe the original snapshot; refresh does not automatically revalidate those observations. The source of truth for each piece:
 
 | Piece | Source of truth |
 | --- | --- |
-| Per-benchmark scores (`frontierCode20`, `terminalBench40` / `terminalBench41`, `omniscience`, …), per-eval token counts, list prices, cache-hit price, measured cache-hit rate, output speed | The model catalog behind `https://artificialanalysis.ai/evaluations/frontiercode-2-0`. The page embeds the public encrypted catalog manifest, which `refresh` decodes [1] |
+| Per-benchmark scores (`frontierCode20`, `terminalBench40` / `terminalBench41`, `omniscience`, …), per-eval token counts and cost breakdowns, measured cache-hit rate, output-speed inputs | AA's public per-evaluation JSON endpoints, `https://artificialanalysis.ai/api/evaluations/<evaluation>/models`. `refresh` joins configurations across evaluations by AA's configuration UUID. CritPt uses the hard-subset endpoint `critpt-v2-hard` [1] |
 | Benchmark weights and task counts | AA methodology table [2], captured in each snapshot |
 | Opifex Score weights | `config/rules.json` |
-| Cost-per-task formula | AA's frontend JavaScript, read from the bundles served with the evaluation page and replicated here (see [Cost and tokens](#5-cost-and-tokens)) |
+| Cost aggregation | The per-evaluation `evalCost` breakdown in AA's evaluation endpoints, divided by methodology task count and weighted locally (see [Cost and tokens](#5-cost-and-tokens)) |
 
-AA replaced Terminal-Bench 4.0 with Terminal-Bench 4.1 in Intelligence Index v5.0.2. Opifex treats Terminal-Bench as a versioned score slot: each snapshot records the versioned methodology row and catalog fields it uses, recorded 4.0 snapshots remain readable, and current refreshes use 4.1. Unknown future versions fail closed rather than reusing old task counts or weights.
+AA replaced Terminal-Bench 4.0 with Terminal-Bench 4.1 in Intelligence Index v5.0.2. Opifex treats Terminal-Bench as a versioned score slot: each snapshot records the versioned methodology row and evaluation fields it uses, recorded 4.0 snapshots remain readable, and current refreshes use 4.1. Unknown future versions fail closed rather than reusing old task counts or weights.
 
 Not used, and why:
 
-- **The AA API** is not used. Its model data (`/api/v2/data/llms/models`) includes Terminal-Bench 4.0 and per-token list prices, but not FrontierCode 2.0, AA-Omniscience, per-eval token counts or cache-hit rates, so it cannot reproduce the Opifex Score or its cost basis. Its composite `artificial_analysis_coding_index` does not match v5 (for example, it is empty for Claude Opus 5.5, and values that are present disagree with the v5 weights by tens of points) [4].
+- **The authenticated AA Data API** is not used because refresh must run without an API key. The public evaluation endpoints expose the benchmark rows needed here [4].
 - **Cognition's FrontierCode leaderboard** [5] is not mixed in. It runs each model in its vendor's CLI (Claude Code, Codex, Devin CLI…), while AA runs every model in the same harness, so the two sources do not belong on one chart. Cognition's numbers serve only as a sanity check.
 - **Third-party frontends** that re-display AA data are not used.
 
@@ -100,18 +100,19 @@ On FrontierCode alone, Haiku max ties Opus medium. Across the other AA benchmark
 
 ## 5. Cost and tokens
 
-**Per-eval cost per task** replicates AA's frontend formula:
+**Per-eval cost per task** uses AA's measured per-evaluation cost breakdown directly:
 
 ```
-cache read  = cacheable input × measured cache-hit rate         at the cache-hit price
-rest        = input − cache read                                at the cache-write price (input price if none)
-output      = reasoning + answer tokens                         at the output price
-cost/task   = (cache read + rest + output) ÷ task count of that eval
+cache read          = evalCost.cacheRead
+non-cache input     = evalCost.nonCacheInput
+cache write         = evalCost.cacheWrite
+output              = evalCost.output
+cost/task           = (cache read + non-cache input + cache write + output) ÷ task count
 ```
 
-If `cacheableInput` is absent, all input is priced at the input price. If `cacheableInput` is present but the cache-hit rate is missing, AA shows no cost and neither does the tool. Output tokens per task are (reasoning + answer) ÷ task count.
+AA publishes these dollar totals per configuration and evaluation. The chart groups non-cache input and cache-write cost into its “input/cache write” band because the older three-band display cannot distinguish them. Missing `evalCost` data stays missing; it is never treated as zero. Output tokens per task are (reasoning + answer) ÷ task count. Output speed is derived as output tokens per task ÷ `evalTimePerTask`, matching AA's definition of that time metric.
 
-**Validated against AA's own published numbers.** Weighting the per-eval cost per task of all 9 v5 evals by their index weights reproduces AA's published Intelligence Index cost per task: Claude Opus 5.5 max $10.04, GPT-6 Astra max $6.24, GPT-6.1 Sol max $1.27, GPT-6.1 Terra max $0.96, Claude Fable 5.1 max $13.05 vs $13.04 published, Claude Opus 5.5 low $0.98 [3]. The median index output tokens per task across configurations comes out at 59,152, against AA's published ~59k [3]. AA's FrontierCode 2.0 chart shows the same per-task costs [1].
+**Validated against AA's own published numbers.** Weighting these direct per-eval costs across all 9 v5 evals reproduces AA's Intelligence Index endpoint for every costed configuration checked on 2026-12-10: 158 of 158 configurations matched within floating-point rounding, with a maximum absolute difference of 3.6×10⁻¹⁵ dollars. Weighted output tokens per task matched all 174 published rows within 5.9×10⁻¹¹ tokens [1].
 
 **Cost and tokens follow the Y axis.** The score and the cost must come from the same tasks:
 
@@ -162,7 +163,7 @@ Every value the tool relies on, with its type:
 | Opifex Score weights | 0.6 / 0.2 / 0.2 | Preference | Emphasizes repository coding; stored in local rules |
 | Coding bucket weights | 0.6 / 0.4 | Derived | AA v5 weights 15 / 10, renormalized [2][3] |
 | Task counts | FC 132, TB 66, Omniscience 3,000 (+ the other v5 evals) | Derived | AA methodology table [2] |
-| Cost per task formula | cache read / write / output, ÷ task count | Derived | AA frontend code; reproduces AA's published costs to the cent [1][3] |
+| Cost per task | AA cache-read / input / cache-write / output cost breakdown, ÷ task count | Derived | AA evaluation data; weighted costs reproduce AA's published index costs [1] |
 | Cost basis of a composite | Coding-bucket task mix, with Omniscience excluded | Convention | Cost uses AA-derived 60 / 40 coding task mix for both composites; Omniscience is not a workload (see [Cost and tokens](#5-cost-and-tokens)) |
 | Standard errors | Formulas in [Noise](#6-noise) | Derived | Sampling variance of each benchmark |
 | Noise threshold z | 2σ (default), 1σ (option) | Convention | The only convention. 2σ is the conventional level for calling a difference proven (about 95%). The standard errors are conservative, so 2σ is strict; 1σ is available for an exploratory reading |
@@ -176,7 +177,7 @@ Every value the tool relies on, with its type:
 | Min score | Off by default (0); relative (% of the top selected score) or absolute | Preference | A view filter that decides nothing. With no default, nothing is hidden unless the reader chooses to |
 | Most attractive quadrant | Off by default | Display only | AA's geometric decoration (the top-left quarter of the plot); it carries no information about the models |
 | Monthly budget | 10 tasks/day × 30 days | Placeholder | Round numbers, not a usage estimate |
-| Price fallbacks | Missing cache prices fall back to the input price | Derived | AA's own fallback |
+| Missing cost data | Kept missing | Convention | Zero would invent a price or cache behavior AA did not publish |
 
 Values that only affect drawing (axis padding, colours, label placement) are not rules.
 
@@ -245,7 +246,7 @@ Each statement below is backed by numbers in the recorded 2026-10-28 snapshot (`
 
 | Decision | Chosen | Rejected and why |
 | --- | --- | --- |
-| Data source | AA evaluation-page manifest | AA API (no FrontierCode 2.0, Omniscience or per-eval tokens; stale or empty composites); Cognition leaderboard (vendor harnesses, not comparable); third-party frontends (derivative) |
+| Data source | AA public evaluation endpoints | Authenticated AA Data API (requires an API key); Cognition leaderboard (vendor harnesses, not comparable); third-party frontends (derivative) |
 | Default score | Opifex Score | FrontierCode alone (misleading across model sizes); Coding bucket alone (blind to hallucination); full Intelligence Index (includes science and office work irrelevant to coding agents) |
 | Weights | Local 60 / 20 / 20 for Opifex Score; AA-derived 60 / 40 for Coding bucket | A general-intelligence index weighting as a proxy for development workload |
 | Hallucination handling | Blended into the score | A minimum-Omniscience filter (needs a hand-set threshold) |
@@ -265,9 +266,9 @@ Each statement below is backed by numbers in the recorded 2026-10-28 snapshot (`
 
 - All scores are single benchmark runs. Whether a difference is real is judged against the derived standard errors, not by eye (see [Noise](#6-noise)).
 - The scores come from AA's harnesses, not from any vendor CLI. Treat them as model signals and confirm decisions in the harness actually used.
-- Costs are API list prices with AA's measured cache-hit rates. Subscriptions and quotas do not map to dollars; use the costs to compare models relative to each other.
-- The decoded catalog manifest is internal to AA's frontend. If AA changes its site, `refresh` can fail; the existing snapshot remains available.
-- Configurations without a published price, or with a $0 price, are not plotted.
+- Costs are AA's published evaluation costs, derived upstream from API prices and measured cache use. Subscriptions and quotas do not map to dollars; use the costs to compare models relative to each other.
+- The evaluation JSON endpoints are internal to AA's frontend even though they are publicly reachable. If AA changes its site, `refresh` can fail; the existing snapshot remains available.
+- Configurations without published cost data, or with a $0 cost, are not plotted.
 - The data is AA's. Attribute it to Artificial Analysis when sharing anything built from it.
 
 ## 14. Maintenance
@@ -276,10 +277,10 @@ Update this file whenever a formula, a default or a rejected alternative changes
 
 ## 15. Sources
 
-1. Artificial Analysis, FrontierCode 2.0 evaluation page and model catalog: https://artificialanalysis.ai/evaluations/frontiercode-2-0 (snapshot fetched 2026-10-28T04:44Z; catalog manifest SHA-256 `f14cfcc7…`, stored in `test/fixtures/aa-snapshot-2026-10-28.json`)
+1. Artificial Analysis, FrontierCode 2.0 evaluation page and public evaluation endpoints: https://artificialanalysis.ai/evaluations/frontiercode-2-0 and `https://artificialanalysis.ai/api/evaluations/<evaluation>/models` (the recorded legacy snapshot in `test/fixtures/aa-snapshot-2026-10-28.json` remains a regression baseline)
 2. Artificial Analysis, Intelligence Benchmarking Methodology (Intelligence Index v5): https://artificialanalysis.ai/methodology/intelligence-benchmarking
 3. Artificial Analysis, "Announcing Artificial Analysis Intelligence Index v5" (2026-10-27): https://artificialanalysis.ai/articles/artificial-analysis-intelligence-index-v5
-4. Artificial Analysis API documentation and model data (fields checked 2026-10-29): https://artificialanalysis.ai/documentation and `/api/v2/data/llms/models`
+4. Artificial Analysis Data API documentation (checked 2026-12-10): https://artificialanalysis.ai/data-api/docs/reference
 5. Cognition, FrontierCode leaderboard and "FrontierCode 2.0": https://cognition.com/frontiercode and https://cognition.com/blog/frontier-code-2.0
 6. Stirrup (AA's agent harness): https://github.com/ArtificialAnalysis/Stirrup (read at commit `c092cee`)
 7. mini-swe-agent: https://github.com/SWE-agent/mini-swe-agent (read at commit `04d809c`)

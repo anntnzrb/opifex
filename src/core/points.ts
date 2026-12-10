@@ -11,24 +11,17 @@ interface Metrics {
 }
 
 function perTask(row: Row, key: Evaluation, tasks: number): Metrics | null {
-  const t = row.canonicalEvalTokenCounts[key];
-  const inputPrice = row.price1mInputTokens;
-  const outputPrice = row.price1mOutputTokens;
-  if (!t || inputPrice === null || outputPrice === null) return null;
-  if (t.cacheableInput !== null && row.cacheHitRate === null) return null;
-  const read = t.cacheableInput === null ? 0 : t.cacheableInput * (row.cacheHitRate ?? 0);
-  const write = t.input - read;
-  const restPrice = t.cacheableInput === null ? inputPrice : (row.cacheWritePrice ?? inputPrice);
-  const reasoning = t.reasoning ?? 0;
-  const output = reasoning + (t.answer ?? 0);
+  const evaluation = row.evaluations[key];
+  if (!evaluation?.cost) return null;
+  const output = evaluation.tokens.reasoning + evaluation.tokens.answer;
   return {
     cb: [
-      (read * (row.cacheHitPrice ?? inputPrice)) / 1e6 / tasks,
-      (write * restPrice) / 1e6 / tasks,
-      (output * outputPrice) / 1e6 / tasks,
+      evaluation.cost.cacheRead / tasks,
+      (evaluation.cost.cacheWrite + evaluation.cost.nonCacheInput) / tasks,
+      evaluation.cost.output / tasks,
     ],
     ot: output / tasks,
-    rt: reasoning / tasks,
+    rt: evaluation.tokens.reasoning / tasks,
   };
 }
 
@@ -119,8 +112,8 @@ function createPoint(row: Row, methodology: Snapshot["methodology"]) {
     om: row.omniscience,
     scoring,
     sp:
-      row.medianCanonicalAnswerOutputSpeed !== null && row.medianCanonicalAnswerOutputSpeed !== 0
-        ? Math.round(row.medianCanonicalAnswerOutputSpeed * 10) / 10
+      row.outputSpeed !== null && row.outputSpeed !== 0
+        ? Math.round(row.outputSpeed * 10) / 10
         : null,
     ch: row.cacheHitRate === null ? null : Math.round(row.cacheHitRate * 1000) / 1000,
     m: metrics,

@@ -1,15 +1,20 @@
 import { Effect, Schema } from "effect";
 import { mkdir } from "node:fs/promises";
 import { request } from "./source/request.ts";
-import { decodeCatalog, makeSnapshot, manifestFromPage } from "./source/catalog.ts";
+import { evaluationApiUrl, makeSnapshot } from "./source/catalog.ts";
 import { points } from "./core/points.ts";
 import { rules } from "./core/rules.ts";
 import { methodologySourceUrl, parseMethodology } from "./source/methodology.ts";
-import { snapshotSchema, validateSnapshot } from "./source/schema.ts";
+import {
+  activeTerminalBenchKey,
+  decodeSnapshot,
+  evaluationKeys,
+  validateSnapshot,
+  type EvaluationKey,
+} from "./source/schema.ts";
 import { assertMinimumScoredPopulation } from "./source/population.ts";
 import { publishSnapshot } from "./source/snapshot-file.ts";
 
-const source = "https://artificialanalysis.ai/evaluations/frontiercode-2-0";
 class RefreshError extends Schema.TaggedError<RefreshError, { readonly brand: unique symbol }>()(
   "RefreshError",
   {
@@ -31,49 +36,68 @@ async function parseMethodologyBytes(bytes: ArrayBuffer, fetched_at: string) {
     sha256: Buffer.from(digest).toString("hex"),
   });
 }
+// The entries carry Web API ArrayBuffer bytes through to crypto.
+function versionPayload(
+  // oxlint-disable-next-line typescript/prefer-readonly-parameter-types
+  entries: readonly (readonly [EvaluationKey, ArrayBuffer])[],
+): Uint8Array<ArrayBuffer> {
+  const encoder = new TextEncoder();
+  const chunks: Uint8Array[] = [];
+  for (const [key, bytes] of entries) {
+    chunks.push(encoder.encode(`${key}\0`), new Uint8Array(bytes), encoder.encode("\0"));
+  }
+  let length = 0;
+  for (const chunk of chunks) length += chunk.length;
+  const output = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    output.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return output;
+}
+
+// The entries carry Web API ArrayBuffer bytes through to JSON parsing.
+function parsePayloads(
+  // oxlint-disable-next-line typescript/prefer-readonly-parameter-types
+  entries: readonly (readonly [EvaluationKey, ArrayBuffer])[],
+): Partial<Record<EvaluationKey, unknown>> {
+  const payloads: Partial<Record<EvaluationKey, unknown>> = {};
+  for (const [key, bytes] of entries) {
+    payloads[key] = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+  }
+  return payloads;
+}
 const download = Effect.gen(function* () {
-  const page = yield* request(source);
-  const html = new TextDecoder().decode(page);
-  const manifest = yield* Effect.try({
-    try: () => manifestFromPage(html),
-    catch: (cause) => new RefreshError({ message: "Could not find AA catalog", cause }),
-  });
-  const url = new URL(manifest.path, source);
-  if (
-    url.origin !== new URL(source).origin ||
-    url.protocol !== "https:" ||
-    url.username ||
-    url.password
-  )
-    return yield* new RefreshError({
-      message: "Catalog URL is not on AA's HTTPS origin",
-      cause: manifest.path,
-    });
-  const bytes = yield* request(url.href);
-  const catalog = yield* attempt("Could not decrypt AA catalog", () =>
-    decodeCatalog(bytes, manifest.key),
-  );
-  const hash = yield* attempt("Could not hash AA catalog", () =>
-    crypto.subtle.digest("SHA-256", bytes),
-  );
   const methodologyBytes = yield* request(methodologySourceUrl);
   const fetched_at = new Date().toISOString();
   const methodology = yield* attempt("AA methodology did not match expected table", () =>
     parseMethodologyBytes(methodologyBytes, fetched_at),
   );
+  const terminalBenchKey = activeTerminalBenchKey(methodology.evaluations);
+  const keys = evaluationKeys.filter(
+    (key) => key === terminalBenchKey || (key !== "terminalBench40" && key !== "terminalBench41"),
+  );
+  const responses: Array<readonly [EvaluationKey, ArrayBuffer]> = [];
+  for (const key of keys) {
+    responses.push([key, yield* request(evaluationApiUrl(key))] as const);
+  }
+  const hash = yield* attempt("Could not hash AA evaluation data", () =>
+    crypto.subtle.digest("SHA-256", versionPayload(responses)),
+  );
   const snapshot = yield* Effect.try({
     try: () =>
       makeSnapshot(
-        catalog,
+        parsePayloads(responses),
         {
-          url: source,
+          url: evaluationApiUrl("frontierCode20"),
           fetched_at,
-          manifest_sha256: Buffer.from(hash).toString("hex"),
+          data_sha256: Buffer.from(hash).toString("hex"),
         },
         methodology,
       ),
     catch: (cause) =>
-      new RefreshError({ message: "AA catalog did not match expected schema", cause }),
+      new RefreshError({ message: "AA evaluation data did not match expected schema", cause }),
   });
   return snapshot;
 });
@@ -93,7 +117,7 @@ const program = Effect.gen(function* () {
     const latest = files.at(-1);
     if (latest === undefined) return null;
     const raw: unknown = await Bun.file(`data/${latest}`).json();
-    return validateSnapshot(Schema.decodeUnknownSync(snapshotSchema)(raw));
+    return validateSnapshot(decodeSnapshot(raw));
   });
   if (previous !== null) {
     yield* Effect.try({

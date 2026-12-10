@@ -1,10 +1,9 @@
-import { Schema } from "effect";
 import { randomUUID } from "node:crypto";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { points } from "./core/points.ts";
 import { elbowTable } from "./core/table.ts";
 import { renderPage } from "./ui/render.ts";
-import { snapshotSchema, validateSnapshot } from "./source/schema.ts";
+import { decodeSnapshot, validateSnapshot } from "./source/schema.ts";
 
 await mkdir("data", { recursive: true });
 const snapshots = (
@@ -13,9 +12,7 @@ const snapshots = (
 const latest = snapshots.at(-1);
 if (latest === undefined)
   throw new Error("No snapshot found in data/; run `bun run refresh` first");
-const snapshot = validateSnapshot(
-  Schema.decodeUnknownSync(snapshotSchema)(await Bun.file(`data/${latest}`).json()),
-);
+const snapshot = validateSnapshot(decodeSnapshot(await Bun.file(`data/${latest}`).json()));
 const data = points(snapshot);
 if (data.length === 0) throw new Error("Snapshot contains no plottable configurations");
 const template = await Bun.file("src/ui/template.html").text();
