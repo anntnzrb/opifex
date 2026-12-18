@@ -81,4 +81,11 @@ export const chartSize = {
   width: 1110,
   height: 600,
   margin: { left: 52, right: 24, top: 16, bottom: 48 },
-} as const;
+};
+
+export function fitChart(containerWidth: number): void {
+  const width = Math.min(1110, Math.max(320, Math.round(containerWidth)));
+  chartSize.width = width;
+  chartSize.height = width >= 700 ? 600 : Math.round(width * 0.9);
+  chartSize.margin.right = width < 700 ? 12 : 24;
+}

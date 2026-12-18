@@ -3,7 +3,7 @@ import { drawLabels } from "./chart-labels.ts";
 import { score, sigma } from "../core/score.ts";
 import { money, tokens } from "./format.ts";
 import { escapeHtml, safeColor } from "./dom.ts";
-import { chartSize, metricDefinitions, scoreDefinitions } from "./metrics.ts";
+import { chartSize, fitChart, metricDefinitions, scoreDefinitions } from "./metrics.ts";
 import { effortOrder, step } from "./model.ts";
 import type { FilteredPoint, ScoredPoint } from "./model.ts";
 import type { UiContext } from "./context.ts";
@@ -20,7 +20,11 @@ export function drawChartView(
   scale: PlotScale,
   minScore: number,
 ): void {
+  const measured = context.elements.chart.parentElement?.clientWidth ?? 0;
+  fitChart(measured > 0 ? measured : 1110);
+  context.elements.chart.setAttribute("viewBox", `0 0 ${chartSize.width} ${chartSize.height}`);
   context.elements.chart.replaceChildren();
+  context.elements.tip.style.display = "none";
   drawAxes(context, scale, minScore);
   drawEffortLines(context, all, kept, cut, scale);
   drawParetoLine(context, frontier, scale);
@@ -100,11 +104,14 @@ function drawGrid(
 
 function drawXTicks(context: UiContext, scale: PlotScale, y1: number): void {
   const metric = metricDefinitions[context.metric];
+  let lastLabelX = -Infinity;
   metric.ticks
     .filter((tick) => Math.log10(tick) >= scale.xMin && Math.log10(tick) <= scale.xMax)
     .forEach((tick) => {
       const x = xValue(tick, scale);
       addSvg(context, "line", { x1: x, x2: x, y1, y2: y1 + 5, stroke: "var(--axis)" });
+      if (x - lastLabelX < 34) return;
+      lastLabelX = x;
       addText(context, "text", { x, y: y1 + 19, "text-anchor": "middle" }, metric.tickFormat(tick));
     });
 }
@@ -254,7 +261,7 @@ function drawPoint(
   addSvg(context, "circle", {
     cx: pointX(point, scale),
     cy: pointY(point.s, scale),
-    r: ghost ? 4.5 : 7,
+    r: ghost ? 4.5 : chartSize.width < 700 ? 5.5 : 7,
     fill: ghost ? "#bdbdbd" : safeColor(point.col),
     "fill-opacity": ghost ? 0.45 : 1,
     stroke: "#fff",
@@ -263,15 +270,21 @@ function drawPoint(
   const hitTarget = addSvg(context, "circle", {
     cx: pointX(point, scale),
     cy: pointY(point.s, scale),
-    r: 12,
+    r: chartSize.width < 700 ? 16 : 12,
     fill: "transparent",
     style: "cursor:pointer",
   });
-  hitTarget.addEventListener("mouseenter", () => {
+  hitTarget.addEventListener("pointerenter", (event) => {
+    if (event.pointerType !== "mouse") return;
     showTooltip(context, point, scale);
   });
-  hitTarget.addEventListener("mouseleave", () => {
+  hitTarget.addEventListener("pointerleave", (event) => {
+    if (event.pointerType !== "mouse") return;
     context.elements.tip.style.display = "none";
+  });
+  hitTarget.addEventListener("click", (event) => {
+    event.stopPropagation();
+    showTooltip(context, point, scale);
   });
 }
 
@@ -310,14 +323,21 @@ function tooltipHtml(point: Readonly<FilteredPoint>): string {
 }
 
 function positionTooltip(context: UiContext, point: Readonly<ScoredPoint>, scale: PlotScale): void {
-  const bounds = context.elements.chart.getBoundingClientRect();
+  const tip = context.elements.tip;
+  const container = context.elements.chart.parentElement;
+  if (!container) return;
+  const bounds = container.getBoundingClientRect();
   const scaleFactor = bounds.width / chartSize.width;
-  let left = pointX(point, scale) * scaleFactor + 18;
-  let top = pointY(point.s, scale) * scaleFactor - 20;
-  if (left > bounds.width - 290) left -= 310;
-  if (top > bounds.height - 250) top = bounds.height - 250;
-  context.elements.tip.style.left = `${left}px`;
-  context.elements.tip.style.top = `${Math.max(0, top)}px`;
+  const tipWidth = tip.offsetWidth;
+  const tipHeight = tip.offsetHeight;
+  const x = pointX(point, scale) * scaleFactor;
+  const y = pointY(point.s, scale) * scaleFactor;
+  let left = x + 18;
+  if (left + tipWidth > bounds.width) left = x - 18 - tipWidth;
+  left = Math.min(Math.max(0, left), Math.max(0, bounds.width - tipWidth));
+  const top = Math.min(Math.max(0, y - 20), Math.max(0, bounds.height - tipHeight));
+  tip.style.left = `${left}px`;
+  tip.style.top = `${top}px`;
 }
 
 function addSvg(
