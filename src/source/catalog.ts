@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import {
-  activeTerminalBenchKey,
   evaluationKeys,
+  methodologyEvaluationKeys,
   validateSnapshot,
   type EvaluationKey,
   type Methodology,
@@ -17,6 +17,7 @@ export const evaluationApiSlugs: Readonly<Record<EvaluationKey, string>> = {
   terminalBench41: "terminalbench-4-1",
   terminalBenchScience: "terminal-bench-science",
   critptAgenticHard: "critpt-v2-hard",
+  frontierPhysics: "frontierphysics",
   omniscience: "omniscience",
   hleDiamond: "hle-diamond",
 };
@@ -61,10 +62,7 @@ export function makeSnapshot(
   source: Snapshot["source"],
   methodology: Methodology,
 ): Snapshot {
-  const terminalBenchKey = activeTerminalBenchKey(methodology.evaluations);
-  const requiredKeys = evaluationKeys.filter(
-    (key) => key === terminalBenchKey || (key !== "terminalBench40" && key !== "terminalBench41"),
-  );
+  const requiredKeys = methodologyEvaluationKeys(methodology.evaluations);
   const missing = requiredKeys.filter((key) => payloads[key] === undefined);
   if (missing.length > 0) throw new Error(`AA evaluation data is missing: ${missing.join(", ")}`);
   const evaluations: Partial<Record<EvaluationKey, Record<string, ApiModel>>> = {};

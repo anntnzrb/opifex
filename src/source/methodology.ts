@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import {
   evaluationKeys,
   methodologySchema,
+  optionalEvaluationKeys,
   validateMethodology,
   type Methodology,
 } from "./schema.ts";
@@ -16,12 +17,15 @@ const evaluationNames = {
   terminalBench41: "Terminal-Bench 4.1",
   terminalBenchScience: "Terminal-Bench-Science 0.1",
   critptAgenticHard: "CritPt v2 (Hard Subset)",
+  frontierPhysics: "FrontierPhysics",
   omniscience: "AA-Omniscience v1.1",
   hleDiamond: "HLE-Diamond",
 } as const satisfies Record<(typeof evaluationKeys)[number], string>;
 const evaluationByName = new Map<string, (typeof evaluationKeys)[number]>([
   ...evaluationKeys.map((key) => [evaluationNames[key], key] as const),
   ["FrontierCode 2.0", "frontierCode20"],
+  ["AutomationBench-AA 1.5", "automationBench"],
+  ["GDP.pdf v1.1", "gdpPdf"],
 ]);
 
 function text(html: string): string {
@@ -140,8 +144,10 @@ export function parseMethodology(
   if (hasTerminalBench40 && hasTerminalBench41) {
     throw new Error("AA methodology contains multiple Terminal-Bench versions");
   }
+  // Optional evaluations need no presence check: an unrecognized replacement leaves the
+  // weights short of 100%, which validateMethodology rejects.
   const missing: string[] = evaluationKeys.filter(
-    (key) => key !== "terminalBench40" && key !== "terminalBench41" && !found.has(key),
+    (key) => optionalEvaluationKeys[key] !== true && !found.has(key),
   );
   if (!hasTerminalBench40 && !hasTerminalBench41) missing.push("terminalBench");
   if (missing.length > 0)

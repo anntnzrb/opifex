@@ -103,6 +103,25 @@ test("parses Terminal-Bench 4.1 as the current terminal benchmark", () => {
   );
 });
 
+test("parses the AutomationBench 1.5 and GDP.pdf v1.1 renames and FrontierPhysics replacing CritPt", () => {
+  const updated = methodologyHtml
+    .replace("AutomationBench-AA", "AutomationBench-AA 1.5")
+    .replace("657 tasks", "100 tasks")
+    .replace("GDP.pdf", "GDP.pdf v1.1")
+    .replace("CritPt v2 (Hard Subset)", "FrontierPhysics")
+    .replace("40 (hard subset of 70)", "54");
+  const parsed = parseMethodology(updated, fixtureMethodology.source);
+  expect(parsed.evaluations).toMatchObject({
+    automationBench: { taskCount: 100, indexWeight: 5 },
+    gdpPdf: { taskCount: 100, indexWeight: 5 },
+    frontierPhysics: { taskCount: 54, indexWeight: 10 },
+  });
+  expect(parsed.evaluations).not.toHaveProperty("critptAgenticHard");
+  expect(Object.keys(parsed.evaluations)).toHaveLength(9);
+  const unknownReplacement = updated.replace("FrontierPhysics", "FrontierChemistry");
+  expect(() => parseMethodology(unknownReplacement, fixtureMethodology.source)).toThrow("sum to");
+});
+
 test("fails closed when AA methodology rows or weighting drift", () => {
   const missing = methodologyHtml.replace("FrontierCode 2.0", "FrontierCode X");
   expect(() => parseMethodology(missing, fixtureMethodology.source)).toThrow("missing evaluations");

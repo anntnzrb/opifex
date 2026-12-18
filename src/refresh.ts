@@ -6,9 +6,8 @@ import { points } from "./core/points.ts";
 import { rules } from "./core/rules.ts";
 import { methodologySourceUrl, parseMethodology } from "./source/methodology.ts";
 import {
-  activeTerminalBenchKey,
   decodeSnapshot,
-  evaluationKeys,
+  methodologyEvaluationKeys,
   validateSnapshot,
   type EvaluationKey,
 } from "./source/schema.ts";
@@ -74,10 +73,7 @@ const download = Effect.gen(function* () {
   const methodology = yield* attempt("AA methodology did not match expected table", () =>
     parseMethodologyBytes(methodologyBytes, fetched_at),
   );
-  const terminalBenchKey = activeTerminalBenchKey(methodology.evaluations);
-  const keys = evaluationKeys.filter(
-    (key) => key === terminalBenchKey || (key !== "terminalBench40" && key !== "terminalBench41"),
-  );
+  const keys = methodologyEvaluationKeys(methodology.evaluations);
   const responses: Array<readonly [EvaluationKey, ArrayBuffer]> = [];
   for (const key of keys) {
     responses.push([key, yield* request(evaluationApiUrl(key))] as const);

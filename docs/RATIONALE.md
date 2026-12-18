@@ -53,12 +53,14 @@ Benchmark data comes from **Artificial Analysis (AA)**; Opifex Score weights are
 
 | Piece | Source of truth |
 | --- | --- |
-| Per-benchmark scores (`frontierCode20`, `terminalBench40` / `terminalBench41`, `omniscience`, …), per-eval token counts and cost breakdowns, measured cache-hit rate, output-speed inputs | AA's public per-evaluation JSON endpoints, `https://artificialanalysis.ai/api/evaluations/<evaluation>/models`. `refresh` joins configurations across evaluations by AA's configuration UUID. CritPt uses the hard-subset endpoint `critpt-v2-hard` [1] |
+| Per-benchmark scores (`frontierCode20`, `terminalBench40` / `terminalBench41`, `omniscience`, …), per-eval token counts and cost breakdowns, measured cache-hit rate, output-speed inputs | AA's public per-evaluation JSON endpoints, `https://artificialanalysis.ai/api/evaluations/<evaluation>/models`. `refresh` joins configurations across evaluations by AA's configuration UUID. CritPt uses the hard-subset endpoint `critpt-v2-hard` and FrontierPhysics uses `frontierphysics` [1] |
 | Benchmark weights and task counts | AA methodology table [2], captured in each snapshot |
 | Opifex Score weights | `config/rules.json` |
 | Cost aggregation | The per-evaluation `evalCost` breakdown in AA's evaluation endpoints, divided by methodology task count and weighted locally (see [Cost and tokens](#5-cost-and-tokens)) |
 
 AA replaced Terminal-Bench 4.0 with Terminal-Bench 4.1 in Intelligence Index v5.0.2. Opifex treats Terminal-Bench as a versioned score slot: each snapshot records the versioned methodology row and evaluation fields it uses, recorded 4.0 snapshots remain readable, and current refreshes use 4.1. Unknown future versions fail closed rather than reusing old task counts or weights.
+
+AA later replaced CritPt v2 (Hard Subset) with FrontierPhysics at the same 10% index weight and renamed AutomationBench-AA 1.5 (now 100 tasks) and GDP.pdf v1.1. Neither CritPt nor FrontierPhysics feeds the Opifex Score or the Coding bucket; the swap only changes which evaluation the full Intelligence Index cost column includes. Snapshots record whichever of the two the methodology lists, and an unrecognized replacement fails closed because the parsed weights no longer sum to 100%.
 
 Not used, and why:
 
@@ -87,7 +89,7 @@ The Y axis offers four scores. All of them are computed from AA's published per-
 - **Terminal-Bench:** can it operate a terminal and an environment through multi-step tasks?
 - **AA-Omniscience:** does it know things, and does it avoid inventing them (APIs, flags, library versions)? It is an index, not a pass rate: correct answers add points, wrong answers subtract them and abstentions are neutral, so it can be negative (as low as −71 in the current data). As a result, the Opifex Score can also be negative.
 
-**Why these three and not more.** A benchmark belongs in the score only if it measures something a coding agent needs that the others do not already capture. The rest of the index fails that test: TB-Science is long-horizon work but in scientific domains, HLE-Diamond and CritPt are academic reasoning, and Briefcase, GDP.pdf and GDPval are office and document work. AutomationBench (tool and API workflows) is the closest candidate, but it overlaps heavily with Terminal-Bench.
+**Why these three and not more.** A benchmark belongs in the score only if it measures something a coding agent needs that the others do not already capture. The rest of the index fails that test: TB-Science is long-horizon work but in scientific domains, HLE-Diamond, CritPt and FrontierPhysics are academic and scientific reasoning, and Briefcase, GDP.pdf and GDPval are office and document work. AutomationBench (tool and API workflows) is the closest candidate, but it overlaps heavily with Terminal-Bench.
 
 **Why Omniscience is in the score.** FrontierCode alone is misleading across model sizes, and the Coding bucket is blind when FrontierCode and Terminal-Bench gaps cancel out. Both failures were observed in the current data:
 

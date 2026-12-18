@@ -70,7 +70,8 @@ export const methodologySchema = Schema.Struct({
     terminalBench40: Schema.optionalKey(methodologyEvaluation),
     terminalBench41: Schema.optionalKey(methodologyEvaluation),
     terminalBenchScience: methodologyEvaluation,
-    critptAgenticHard: methodologyEvaluation,
+    critptAgenticHard: Schema.optionalKey(methodologyEvaluation),
+    frontierPhysics: Schema.optionalKey(methodologyEvaluation),
     omniscience: methodologyEvaluation,
     hleDiamond: methodologyEvaluation,
   }),
@@ -105,10 +106,25 @@ export const evaluationKeys = [
   "terminalBench41",
   "terminalBenchScience",
   "critptAgenticHard",
+  "frontierPhysics",
   "omniscience",
   "hleDiamond",
 ] as const;
 export type EvaluationKey = (typeof evaluationKeys)[number];
+/** Index evaluations AA may drop or swap; every other key is required in each methodology. */
+export const optionalEvaluationKeys: Readonly<Partial<Record<EvaluationKey, true>>> = {
+  terminalBench40: true,
+  terminalBench41: true,
+  critptAgenticHard: true,
+  frontierPhysics: true,
+};
+
+/** Evaluations listed in a methodology, in canonical order. */
+export function methodologyEvaluationKeys(
+  evaluations: Methodology["evaluations"],
+): readonly EvaluationKey[] {
+  return evaluationKeys.filter((key) => evaluations[key] !== undefined);
+}
 export type Snapshot = typeof snapshotSchema.Type;
 export type Row = typeof row.Type;
 export type Methodology = typeof methodologySchema.Type;
