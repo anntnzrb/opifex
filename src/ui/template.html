@@ -21,6 +21,10 @@
       * {
         box-sizing: border-box;
       }
+      html {
+        -webkit-text-size-adjust: 100%;
+        text-size-adjust: 100%;
+      }
       body {
         margin: 0;
         background: var(--bg);
@@ -625,6 +629,24 @@
       .tip {
         max-width: calc(100% - 8px);
       }
+      @media (max-width: 900px) {
+        .wrap {
+          padding: max(12px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+            max(16px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+          gap: 12px;
+        }
+        .card {
+          padding: 16px 14px;
+        }
+        h1 {
+          font-size: 20px;
+        }
+        h2 {
+          font-size: 18px;
+        }
+        .head > div:first-child {
+          flex-basis: 100%;
+        }
         .picker,
         .pbtn {
           width: 100%;
@@ -644,12 +666,105 @@
         .pdone {
           display: inline-block;
         }
+        details.disp {
+          margin-top: 0;
+          border-top: 0;
+          padding-top: 0;
+        }
+        .ctl {
+          flex-direction: column;
+          align-items: stretch;
+          gap: 12px;
+        }
+        .ctl label {
+          flex-wrap: wrap;
+          white-space: normal;
+        }
+        .seg {
+          max-width: 100%;
+          flex-wrap: wrap;
+        }
+        .seg button {
+          flex: 1 1 auto;
+          min-height: 40px;
+        }
+        .seg button + button {
+          border-left: 0;
+          box-shadow: -1px 0 0 var(--line);
+        }
+        input[type="range"] {
+          flex: 1;
+          min-width: 100px;
+        }
+        .disp {
+          align-self: stretch;
+        }
+        .disp > summary {
+          min-height: 40px;
+          display: flex;
+          align-items: center;
+        }
+        .disp .dpanel {
+          position: static;
+          min-width: 0;
+          margin-top: 6px;
+          box-shadow: none;
+        }
+        .legend {
+          font-size: 13px;
+          gap: 4px 12px;
+        }
+        .foot {
+          font-size: 12px;
         }
         .roigrid {
           grid-template-columns: minmax(0, 1fr);
         }
         .fam {
           padding: 12px;
+        }
+        .budget {
+          flex-direction: column;
+          align-items: flex-start;
+        }
+        th,
+        td {
+          padding: 6px;
+        }
+      }
+      @media (pointer: coarse) {
+        .search,
+        select,
+        input[type="number"] {
+          font-size: 16px;
+          min-height: 40px;
+        }
+        input[type="number"] {
+          width: 72px;
+        }
+        input[type="checkbox"] {
+          width: 20px;
+          height: 20px;
+        }
+        .btn {
+          min-height: 40px;
+          padding: 8px 12px;
+          font-size: 13px;
+        }
+        .chip {
+          min-height: 36px;
+          padding: 6px 12px;
+          font-size: 13px;
+        }
+        .ctl label,
+        .gl {
+          min-height: 40px;
+        }
+        th.s {
+          padding-top: 10px;
+          padding-bottom: 10px;
+        }
+      }
     </style>
   </head>
   <body>
