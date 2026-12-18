@@ -604,9 +604,35 @@
         margin: 20px 0 8px;
         font-size: 15px;
       }
+      }
+      .pdone {
+        display: none;
+        margin-left: auto;
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
       .tip {
         max-width: calc(100% - 8px);
       }
+        .picker,
+        .pbtn {
+          width: 100%;
+          min-width: 0;
+        }
+        .pbtn {
+          min-height: 44px;
+        }
+        .pop {
+          position: fixed;
+          left: 8px;
+          right: 8px;
+          top: max(8px, env(safe-area-inset-top));
+          width: auto;
+          max-height: calc(100dvh - 16px);
+        }
+        .pdone {
+          display: inline-block;
+        }
     </style>
   </head>
   <body>
@@ -645,7 +671,8 @@
                   <button class="btn" id="all">Select all</button
                   ><button class="btn" id="none">Clear</button
                   ><button class="btn" id="frontier">Frontier labs only</button
-                  ><button class="btn" id="openw">Open weights only</button>
+                  ><button class="btn" id="openw">Open weights only</button
+                  ><button class="btn pdone" id="pdone" type="button">Done</button>
                 </div>
                 <div class="row">
                   <span class="lbl">Reasoning</span><span id="effchips" class="row"></span>

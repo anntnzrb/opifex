@@ -132,7 +132,12 @@ function bindPickerOpen(context: UiContext): void {
     event.stopPropagation();
     const open = context.elements.pop.classList.toggle("open");
     context.elements.pbtn.setAttribute("aria-expanded", String(open));
-    if (open) context.elements.q.focus();
+    // Focusing on touch devices raises the on-screen keyboard over the list.
+    if (open && matchMedia("(pointer: fine)").matches) context.elements.q.focus();
+  });
+  context.elements.pdone.addEventListener("click", () => {
+    context.elements.pop.classList.remove("open");
+    context.elements.pbtn.setAttribute("aria-expanded", "false");
   });
   context.elements.q.addEventListener("input", () => {
     renderPicker(context);

@@ -21,6 +21,7 @@ export function createElements() {
     none: requiredElement("#none", HTMLButtonElement),
     frontier: requiredElement("#frontier", HTMLButtonElement),
     openw: requiredElement("#openw", HTMLButtonElement),
+    pdone: requiredElement("#pdone", HTMLButtonElement),
     effchips: requiredElement("#effchips", HTMLSpanElement),
     plist: requiredElement("#plist", HTMLDivElement),
     yseg: requiredElement("#yseg", HTMLSpanElement),
