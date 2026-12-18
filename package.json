@@ -18,6 +18,7 @@
     "build": "bun run src/build.ts",
     "refresh": "bun run src/refresh.ts",
     "check-live": "bun run src/refresh.ts --check",
+    "mutate": "bun run scripts/mutate.ts",
     "dev": "bun run build && bun run src/server.ts"
   },
   "dependencies": {
