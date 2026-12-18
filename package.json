@@ -14,7 +14,7 @@
     "format": "oxfmt package.json tsconfig.json .oxlintrc.json src test/*.ts",
     "format:check": "oxfmt --check package.json tsconfig.json .oxlintrc.json src test/*.ts",
     "test": "bun test",
-    "check": "bun run typecheck && bun run effect:diagnostics && bun run lint && bun run format:check && bun run test && bun run build",
+    "check": "bun run typecheck && bun run effect:diagnostics && bun run lint && bun run format:check && bun run test && bun run mutate && bun run build",
     "build": "bun run src/build.ts",
     "refresh": "bun run src/refresh.ts",
     "check-live": "bun run src/refresh.ts --check",

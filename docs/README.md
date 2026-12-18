@@ -8,7 +8,7 @@ bun run refresh     # Fetch a new public AA evaluation snapshot into data/
 bun run dev         # Build and serve at http://localhost:3000
 bun run build       # Open dist/opifex.html in a browser
 bun run check-live  # Validate live data without writing a snapshot
-bun run check       # Typecheck, Effect diagnostics, lint, format, tests, build
+bun run check       # Typecheck, Effect diagnostics, lint, format, tests, mutants, build
 ```
 
 Snapshots are not tracked in git: every checkout or deployment runs `bun run refresh` before building. Refresh and the live check require network access but no API key. Refresh validates the AA evaluation data and methodology, checks population against the last snapshot, and atomically publishes a timestamped snapshot without overwriting earlier ones. Build also writes the per-model elbow table to `dist/elbows.md`. The chart also runs offline as a file. `bun run dev` serves the built chart over HTTP, listening on all interfaces. Set `PORT` to change the port. The **Refresh data** button fetches and builds a new snapshot and updates the current view without reloading; it is available when the chart is served by this app. Other open tabs do not update automatically. Rebuild and reload after changing source files.
