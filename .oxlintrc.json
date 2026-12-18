@@ -10,6 +10,12 @@
     "style": "off",
     "nursery": "off"
   },
+  "rules": {
+    "typescript/prefer-readonly-parameter-types": [
+      "error",
+      { "allow": [{ "from": "package", "name": "Brand", "package": "effect" }] }
+    ]
+  },
   "overrides": [
     {
       "files": ["src/ui/**/*.ts"],

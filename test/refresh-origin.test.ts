@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { allowRefresh } from "../src/refresh-origin.ts";
+import { allowRefresh } from "#src/refresh-origin.ts";
 
 test("allows a same-origin HTTP browser request without Fetch Metadata", () => {
   const request = new Request("http://100.87.13.25:3000/refresh", {

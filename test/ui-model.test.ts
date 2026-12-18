@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { points } from "../src/core/points.ts";
-import { decodeSnapshot } from "../src/source/schema.ts";
-import { classifyPoints, createGroups, createPoints, type ScoredPoint } from "../src/ui/model.ts";
+import { points } from "#src/core/points.ts";
+import { decodeSnapshot } from "#src/source/schema.ts";
+import { classifyPoints, createGroups, createPoints, type ScoredPoint } from "#src/ui/model.ts";
 
 async function uiPoints() {
   const snapshot = decodeSnapshot(
@@ -61,7 +61,7 @@ test("creator ordering preserves the ranking when every score is negative", asyn
 });
 
 test("marginal cost uses the cost frontier even on the tokens axis", async () => {
-  const { calculateMarginals } = await import("../src/ui/chart.ts");
+  const { calculateMarginals } = await import("#src/ui/chart.ts");
   const base = (await uiPoints())[0];
   if (!base) throw new Error("Snapshot has no UI points");
   const scored = { ...base, s: 10, axis: 100, uncertainty: 1, why: "" };

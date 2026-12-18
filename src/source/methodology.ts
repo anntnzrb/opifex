@@ -1,9 +1,7 @@
-import { Schema } from "effect";
 import {
   evaluationKeys,
-  methodologySchema,
   optionalEvaluationKeys,
-  validateMethodology,
+  decodeMethodology,
   type Methodology,
 } from "./schema.ts";
 
@@ -145,7 +143,7 @@ export function parseMethodology(
     throw new Error("AA methodology contains multiple Terminal-Bench versions");
   }
   // Optional evaluations need no presence check: an unrecognized replacement leaves the
-  // weights short of 100%, which validateMethodology rejects.
+  // weights short of 100%, which decodeMethodology rejects.
   const missing: string[] = evaluationKeys.filter(
     (key) => optionalEvaluationKeys[key] !== true && !found.has(key),
   );
@@ -158,7 +156,7 @@ export function parseMethodology(
       return value === undefined ? [] : [[key, value] as const];
     }),
   );
-  return validateMethodology(Schema.decodeUnknownSync(methodologySchema)({ source, evaluations }));
+  return decodeMethodology({ source, evaluations });
 }
 
 export const methodologySourceUrl = methodPage;

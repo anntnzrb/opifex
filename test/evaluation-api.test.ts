@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { evaluationApiSlugs, makeSnapshot } from "../src/source/catalog.ts";
-import { parseMethodology, methodologySourceUrl } from "../src/source/methodology.ts";
-import { evaluationKeys, type EvaluationKey, type Methodology } from "../src/source/schema.ts";
+import { evaluationApiSlugs, makeSnapshot } from "#src/source/catalog.ts";
+import { parseMethodology, methodologySourceUrl } from "#src/source/methodology.ts";
+import { evaluationKeys, type EvaluationKey, type Methodology } from "#src/source/schema.ts";
+import { dollars, passRate, tokens } from "#src/core/units.ts";
 
 const methodologyHtml = await Bun.file("test/fixtures/aa-methodology-table.html").text();
 const methodology41 = parseMethodology(
@@ -88,8 +89,17 @@ test("builds a snapshot from AA evaluation API payloads", () => {
     cacheHitRate: 0.9,
   });
   expect(snapshot.rows[0]?.evaluations["frontierCode20"]).toEqual({
-    tokens: { input: 1000, answer: 132 * 80, reasoning: 132 * 20 },
-    cost: { nonCacheInput: 0.2, cacheRead: 0.3, cacheWrite: 0.5, output: 2 },
+    tokens: {
+      input: tokens.make(1000),
+      answer: tokens.make(132 * 80),
+      reasoning: tokens.make(132 * 20),
+    },
+    cost: {
+      nonCacheInput: dollars.make(0.2),
+      cacheRead: dollars.make(0.3),
+      cacheWrite: dollars.make(0.5),
+      output: dollars.make(2),
+    },
   });
 });
 
@@ -112,7 +122,10 @@ test("joins repeated release slugs by configuration id", () => {
     methodology41,
   );
   expect(snapshot.rows.map((row) => row.slug)).toEqual(["model-release", "aa-high-configuration"]);
-  expect(snapshot.rows.map((row) => row.terminalBench41)).toEqual([0.6, 0.7]);
+  expect(snapshot.rows.map((row) => row.terminalBench41)).toEqual([
+    passRate.make(0.6),
+    passRate.make(0.7),
+  ]);
 });
 
 test("keeps a missing evaluation cost missing", () => {
@@ -127,7 +140,7 @@ test("keeps a missing evaluation cost missing", () => {
     methodology41,
   );
   expect(snapshot.rows[0]?.evaluations["frontierCode20"]?.cost).toBeNull();
-  expect(snapshot.rows[0]?.evaluations["frontierCode20"]?.tokens.input).toBe(1000);
+  expect(snapshot.rows[0]?.evaluations["frontierCode20"]?.tokens.input).toBe(tokens.make(1000));
 });
 
 test("uses the CritPt hard subset endpoint", () => {

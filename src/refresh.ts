@@ -5,12 +5,7 @@ import { evaluationApiUrl, makeSnapshot } from "./source/catalog.ts";
 import { points } from "./core/points.ts";
 import { rules } from "./core/rules.ts";
 import { methodologySourceUrl, parseMethodology } from "./source/methodology.ts";
-import {
-  decodeSnapshot,
-  methodologyEvaluationKeys,
-  validateSnapshot,
-  type EvaluationKey,
-} from "./source/schema.ts";
+import { decodeSnapshot, methodologyEvaluationKeys, type EvaluationKey } from "./source/schema.ts";
 import { assertMinimumScoredPopulation } from "./source/population.ts";
 import { publishSnapshot } from "./source/snapshot-file.ts";
 
@@ -113,7 +108,7 @@ const program = Effect.gen(function* () {
     const latest = files.at(-1);
     if (latest === undefined) return null;
     const raw: unknown = await Bun.file(`data/${latest}`).json();
-    return validateSnapshot(decodeSnapshot(raw));
+    return decodeSnapshot(raw);
   });
   if (previous !== null) {
     yield* Effect.try({

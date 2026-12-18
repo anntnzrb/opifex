@@ -1,40 +1,46 @@
-import type { Row, Snapshot } from "../source/schema.ts";
-import { activeTerminalBenchKey, evaluationKeys } from "../source/schema.ts";
+import type { Row, Snapshot } from "#src/source/schema.ts";
+import { activeTerminalBenchKey, evaluationKeys } from "#src/source/schema.ts";
 import { rules } from "./rules.ts";
+import { dollars, scorePoints, tokens, weight, type indexWeight, type tasks } from "./units.ts";
 
 type Evaluation = (typeof evaluationKeys)[number];
 type Evaluations = Snapshot["methodology"]["evaluations"];
+type Dollars = typeof dollars.Type;
+type IndexWeight = typeof indexWeight.Type;
 interface Metrics {
-  readonly cb: readonly [number, number, number];
-  readonly ot: number;
-  readonly rt: number;
+  readonly cb: readonly [Dollars, Dollars, Dollars];
+  readonly ot: typeof tokens.Type;
+  readonly rt: typeof tokens.Type;
 }
 
-function perTask(row: Row, key: Evaluation, tasks: number): Metrics | null {
+function perTask(row: Row, key: Evaluation, count: typeof tasks.Type): Metrics | null {
   const evaluation = row.evaluations[key];
   if (!evaluation?.cost) return null;
   const output = evaluation.tokens.reasoning + evaluation.tokens.answer;
   return {
     cb: [
-      evaluation.cost.cacheRead / tasks,
-      (evaluation.cost.cacheWrite + evaluation.cost.nonCacheInput) / tasks,
-      evaluation.cost.output / tasks,
+      dollars.make(evaluation.cost.cacheRead / count),
+      dollars.make((evaluation.cost.cacheWrite + evaluation.cost.nonCacheInput) / count),
+      dollars.make(evaluation.cost.output / count),
     ],
-    ot: output / tasks,
-    rt: evaluation.tokens.reasoning / tasks,
+    ot: tokens.make(output / count),
+    rt: tokens.make(evaluation.tokens.reasoning / count),
   };
 }
 
-function combine(parts: readonly (readonly [number, Metrics | null])[]): Metrics | null {
+function combine(parts: readonly (readonly [IndexWeight, Metrics | null])[]): Metrics | null {
   if (parts.some((part) => part[1] === null)) return null;
   const total = parts.reduce((sum, part) => sum + part[0], 0);
   const weighted = (get: (metrics: Metrics) => number): number =>
-    parts.reduce((sum, [weight, metrics]) => sum + (metrics ? weight * get(metrics) : 0), 0) /
-    total;
+    parts.reduce((sum, [share, metrics]) => sum + (metrics ? share * get(metrics) : 0), 0) / total;
   return {
-    cb: [weighted((m) => m.cb[0]), weighted((m) => m.cb[1]), weighted((m) => m.cb[2])],
-    ot: weighted((m) => m.ot),
-    rt: weighted((m) => m.rt),
+    cb: [
+      dollars.make(weighted((m) => m.cb[0])),
+      dollars.make(weighted((m) => m.cb[1])),
+      dollars.make(weighted((m) => m.cb[2])),
+    ],
+    ot: tokens.make(weighted((m) => m.ot)),
+    rt: tokens.make(weighted((m) => m.rt)),
   };
 }
 
@@ -69,8 +75,8 @@ function metricsFor(row: Row, methodology: Snapshot["methodology"]) {
   );
   return {
     metrics: {
-      fc: combine([[1, fc]]),
-      tb: combine([[1, tb]]),
+      fc,
+      tb,
       coding: combine([
         [firstCoding.data.indexWeight, perTask(row, firstCoding.key, firstCoding.data.taskCount)],
         [
@@ -107,8 +113,8 @@ function createPoint(row: Row, methodology: Snapshot["methodology"]) {
     col: row.creator.color,
     o: row.isOpenWeights,
     rd: row.releaseDate,
-    fc: row.frontierCode20 * 100,
-    tb: terminalBenchScore === null ? null : terminalBenchScore * 100,
+    fc: scorePoints.make(row.frontierCode20 * 100),
+    tb: terminalBenchScore === null ? null : scorePoints.make(terminalBenchScore * 100),
     om: row.omniscience,
     scoring,
     sp:
@@ -127,8 +133,8 @@ export function points(snapshot: Snapshot) {
   });
 }
 
-function normalizedWeights2(a: number, b: number): readonly [number, number] {
+function normalizedWeights2(a: IndexWeight, b: IndexWeight) {
   const total = a + b;
   if (total <= 0) throw new Error("Score components have no methodology weight");
-  return [a / total, b / total];
+  return [weight.make(a / total), weight.make(b / total)] as const;
 }

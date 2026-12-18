@@ -2,9 +2,10 @@ import { Schema } from "effect";
 import {
   evaluationKeys,
   methodologyEvaluationKeys,
-  validateSnapshot,
+  decodeSnapshot,
   type EvaluationKey,
   type Methodology,
+  type RowInput,
   type Snapshot,
 } from "./schema.ts";
 
@@ -81,16 +82,16 @@ export function makeSnapshot(
   const rows = Object.values(frontierRows).map((frontier) =>
     makeRow(frontier, evaluations, methodology),
   );
-  return validateSnapshot({ source, methodology, rows });
+  return decodeSnapshot({ source, methodology, rows });
 }
 
 function makeRow(
   frontier: ApiModel,
   evaluations: EvaluationLookups,
   methodology: Methodology,
-): Snapshot["rows"][number] {
+): RowInput {
   const frontierTasks = methodology.evaluations.frontierCode20.taskCount;
-  const metrics: Record<string, Snapshot["rows"][number]["evaluations"][string]> = {};
+  const metrics: Record<string, RowInput["evaluations"][string]> = {};
   for (const key of evaluationKeys) {
     const rows = evaluations[key];
     if (!rows) continue;
@@ -115,9 +116,7 @@ function makeRow(
   };
 }
 
-function evaluationMetrics(
-  row: Readonly<ApiModel>,
-): Snapshot["rows"][number]["evaluations"][string] | undefined {
+function evaluationMetrics(row: Readonly<ApiModel>): RowInput["evaluations"][string] | undefined {
   if (!row.tokenCounts) return undefined;
   return {
     tokens: {

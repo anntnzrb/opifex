@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import rawRules from "../config/rules.json";
-import { parseRules, rules } from "../src/core/rules.ts";
+import rawRules from "#config/rules.json";
+import { parseRules, rules } from "#src/core/rules.ts";
 
 test("rejects non-positive uncertainty thresholds", () => {
   expect(() => parseRules({ ...rawRules, z: 0 })).toThrow("z must be greater than 0");

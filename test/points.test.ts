@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import { Predicate } from "effect";
-import { points } from "../src/core/points.ts";
-import { score } from "../src/core/score.ts";
-import { decodeSnapshot } from "../src/source/schema.ts";
+import { points } from "#src/core/points.ts";
+import { score } from "#src/core/score.ts";
+import { decodeSnapshot } from "#src/source/schema.ts";
+import { tasks, weight } from "#src/core/units.ts";
 
 test("published snapshot yields the expected Opus cost and output tokens", async () => {
   const snapshot = decodeSnapshot(
@@ -13,9 +14,13 @@ test("published snapshot yields the expected Opus cost and output tokens", async
   expect(result.length).toBe(73);
   expect(opus?.m.idx?.cb.reduce((a, b) => a + b, 0)).toBeCloseTo(10.04, 2);
   expect(opus?.m.idx?.ot).toBeCloseTo(173312.64, 2);
-  expect(opus?.scoring.weights.das).toEqual([0.6, 0.2, 0.2]);
-  expect(opus?.scoring.weights.coding).toEqual([0.6, 0.4]);
-  expect(opus?.scoring.sampleCounts).toEqual({ fc: 132, tb: 66, om: 3000 });
+  expect(opus?.scoring.weights.das).toEqual([weight.make(0.6), weight.make(0.2), weight.make(0.2)]);
+  expect(opus?.scoring.weights.coding).toEqual([weight.make(0.6), weight.make(0.4)]);
+  expect(opus?.scoring.sampleCounts).toEqual({
+    fc: tasks.make(132),
+    tb: tasks.make(66),
+    om: tasks.make(3000),
+  });
 });
 
 test("uses Terminal-Bench 4.1 when the methodology selects it", async () => {
@@ -30,32 +35,34 @@ test("uses Terminal-Bench 4.1 when the methodology selects it", async () => {
     terminalBench41: terminalBench40,
   };
   delete evaluations.terminalBench40;
-  const point = points({
-    ...snapshot,
-    methodology: { ...snapshot.methodology, evaluations },
-    rows: [
-      {
-        ...first,
-        terminalBench40: 0.1,
-        terminalBench41: 0.6,
-        evaluations: {
-          ...first.evaluations,
-          terminalBench41: {
-            tokens: { input: 66, answer: 66, reasoning: 0 },
-            cost: { nonCacheInput: 66, cacheRead: 0, cacheWrite: 0, output: 66 },
+  const point = points(
+    decodeSnapshot({
+      ...snapshot,
+      methodology: { ...snapshot.methodology, evaluations },
+      rows: [
+        {
+          ...first,
+          terminalBench40: 0.1,
+          terminalBench41: 0.6,
+          evaluations: {
+            ...first.evaluations,
+            terminalBench41: {
+              tokens: { input: 66, answer: 66, reasoning: 0 },
+              cost: { nonCacheInput: 66, cacheRead: 0, cacheWrite: 0, output: 66 },
+            },
           },
         },
-      },
-    ],
-  })[0];
+      ],
+    }),
+  )[0];
   expect(point?.tb).toBeCloseTo(60, 10);
   expect(point?.m.tb?.ot).toBeCloseTo(1, 10);
   expect(point?.m.coding).not.toBeNull();
-  expect(point?.scoring.sampleCounts.tb).toBe(66);
+  expect(point?.scoring.sampleCounts.tb).toBe(tasks.make(66));
 });
 
 test("all model elbow results match the reviewed baseline", async () => {
-  const { elbowTable } = await import("../src/core/table.ts");
+  const { elbowTable } = await import("#src/core/table.ts");
   const snapshot = decodeSnapshot(
     await Bun.file("test/fixtures/aa-snapshot-2026-10-28.json").json(),
   );
@@ -104,7 +111,13 @@ function compareValues(expected: unknown, actual: unknown): void {
 function legacyPoints(input: Readonly<ReturnType<typeof points>>): ReturnType<typeof points> {
   return input.map((point) => ({
     ...point,
-    scoring: { ...point.scoring, weights: { ...point.scoring.weights, das: [0.375, 0.25, 0.375] } },
+    scoring: {
+      ...point.scoring,
+      weights: {
+        ...point.scoring.weights,
+        das: [weight.make(0.375), weight.make(0.25), weight.make(0.375)],
+      },
+    },
   }));
 }
 
@@ -134,10 +147,16 @@ test("task counts and coding weights flow from snapshot methodology", async () =
       },
     },
   };
-  const recalculated = points(revised).find((point) => point.id === "claude-opus-5-5");
-  expect(recalculated?.scoring.sampleCounts.fc).toBe(264);
+  const recalculated = points(decodeSnapshot(revised)).find(
+    (point) => point.id === "claude-opus-5-5",
+  );
+  expect(recalculated?.scoring.sampleCounts.fc).toBe(tasks.make(264));
   expect(recalculated?.scoring.weights.coding[0]).toBeCloseTo(2 / 3, 10);
   expect(recalculated?.fc).toBe(baseline?.fc);
   expect(recalculated?.m.fc?.ot).toBeCloseTo((baseline?.m.fc?.ot ?? 0) / 2, 8);
-  expect(recalculated?.scoring.weights.das).toEqual([0.6, 0.2, 0.2]);
+  expect(recalculated?.scoring.weights.das).toEqual([
+    weight.make(0.6),
+    weight.make(0.2),
+    weight.make(0.2),
+  ]);
 });

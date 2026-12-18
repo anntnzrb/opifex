@@ -1,6 +1,6 @@
 import { drawLegend, updateStats } from "./chart-legend.ts";
 import { drawLabels } from "./chart-labels.ts";
-import { score, sigma } from "../core/score.ts";
+import { score, sigma } from "#src/core/score.ts";
 import { money, tokens } from "./format.ts";
 import { escapeHtml, safeColor } from "./dom.ts";
 import { chartSize, fitChart, metricDefinitions, scoreDefinitions } from "./metrics.ts";

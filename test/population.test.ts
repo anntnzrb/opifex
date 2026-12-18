@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { assertMinimumScoredPopulation } from "../src/source/population.ts";
+import { assertMinimumScoredPopulation } from "#src/source/population.ts";
 
 test("rejects a scored-model population that falls by at least half", () => {
   expect(() => {

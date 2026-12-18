@@ -1,4 +1,4 @@
-import type { points } from "../core/points.ts";
+import type { points } from "#src/core/points.ts";
 import { initUi } from "./app.ts";
 
 type SnapshotPoint = ReturnType<typeof points>[number];

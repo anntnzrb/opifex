@@ -1,16 +1,25 @@
 import { Schema } from "effect";
+import {
+  dollars,
+  indexWeight,
+  passRate,
+  scorePoints,
+  tasks,
+  tokens as tokenCount,
+} from "#src/core/units.ts";
 
+const rateError = { message: "Invalid speed or cache rate" };
 const nullableNumber = Schema.NullOr(Schema.Finite);
 const tokens = Schema.Struct({
-  input: Schema.Finite,
-  answer: Schema.Finite,
-  reasoning: Schema.Finite,
+  input: tokenCount,
+  answer: tokenCount,
+  reasoning: tokenCount,
 });
 const cost = Schema.Struct({
-  nonCacheInput: Schema.Finite,
-  cacheRead: Schema.Finite,
-  cacheWrite: Schema.Finite,
-  output: Schema.Finite,
+  nonCacheInput: dollars,
+  cacheRead: dollars,
+  cacheWrite: dollars,
+  output: dollars,
 });
 const evaluationMetrics = Schema.Struct({
   tokens,
@@ -24,19 +33,24 @@ const identity = {
   isOpenWeights: Schema.Boolean,
   releaseDate: Schema.NullOr(Schema.String),
 };
-const scores = {
+const row = Schema.Struct({
+  ...identity,
+  frontierCode20: passRate,
+  terminalBench40: Schema.NullOr(passRate),
+  terminalBench41: Schema.NullOr(passRate),
+  omniscience: Schema.NullOr(scorePoints),
+  outputSpeed: Schema.NullOr(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0, rateError))),
+  cacheHitRate: Schema.NullOr(
+    Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }, rateError)),
+  ),
+  evaluations: Schema.Record(Schema.String, evaluationMetrics),
+});
+const legacyScores = {
   frontierCode20: Schema.Finite,
   terminalBench40: nullableNumber,
   terminalBench41: nullableNumber,
   omniscience: nullableNumber,
 };
-const row = Schema.Struct({
-  ...identity,
-  ...scores,
-  outputSpeed: nullableNumber,
-  cacheHitRate: nullableNumber,
-  evaluations: Schema.Record(Schema.String, evaluationMetrics),
-});
 const legacyTokens = Schema.Struct({
   input: Schema.Finite,
   answer: nullableNumber,
@@ -45,7 +59,7 @@ const legacyTokens = Schema.Struct({
 });
 const legacyRow = Schema.Struct({
   ...identity,
-  ...scores,
+  ...legacyScores,
   terminalBench41: Schema.optionalKey(nullableNumber),
   price1mInputTokens: nullableNumber,
   price1mOutputTokens: nullableNumber,
@@ -55,8 +69,11 @@ const legacyRow = Schema.Struct({
   medianCanonicalAnswerOutputSpeed: nullableNumber,
   canonicalEvalTokenCounts: Schema.Record(Schema.String, legacyTokens),
 });
-const methodologyEvaluation = Schema.Struct({ taskCount: Schema.Int, indexWeight: Schema.Finite });
-export const methodologySchema = Schema.Struct({
+const methodologyEvaluation = Schema.Struct({
+  taskCount: tasks,
+  indexWeight,
+});
+const methodologyFields = Schema.Struct({
   source: Schema.Struct({
     url: Schema.String,
     fetched_at: Schema.String,
@@ -76,15 +93,46 @@ export const methodologySchema = Schema.Struct({
     hleDiamond: methodologyEvaluation,
   }),
 });
-export const snapshotSchema = Schema.Struct({
+const methodologySchema = methodologyFields.check(
+  Schema.makeFilter(({ evaluations }) => {
+    if ((evaluations.terminalBench40 === undefined) === (evaluations.terminalBench41 === undefined))
+      return "Methodology must contain exactly one Terminal-Bench evaluation";
+    const total = Object.values(evaluations).reduce(
+      (sum, evaluation) => sum + (evaluation?.indexWeight ?? 0),
+      0,
+    );
+    return (
+      Math.abs(total - 100) <= 0.001 ||
+      `Methodology evaluation weights sum to ${total}, expected 100`
+    );
+  }),
+);
+const snapshotFields = Schema.Struct({
   source: Schema.Struct({
     url: Schema.String,
     fetched_at: Schema.String,
     data_sha256: Schema.String,
   }),
   methodology: methodologySchema,
-  rows: Schema.Array(row),
+  rows: Schema.Array(row).check(Schema.isMinLength(1, { message: "Snapshot has no scored rows" })),
 });
+const snapshotSchema = snapshotFields.check(
+  Schema.makeFilter(({ methodology, rows }) => {
+    const slugs = new Set<string>();
+    for (const model of rows) {
+      if (!model.slug || slugs.has(model.slug))
+        return `Invalid or duplicate model slug: ${model.slug}`;
+      slugs.add(model.slug);
+    }
+    const key = activeTerminalBenchKey(methodology.evaluations);
+    if (!rows.some((model) => model[key] !== null))
+      return "Catalog has no scores for the active Terminal-Bench evaluation";
+    return (
+      rows.some((model) => model.evaluations[key] !== undefined) ||
+      "Catalog has no token counts for the active Terminal-Bench evaluation"
+    );
+  }),
+);
 const legacySnapshotSchema = Schema.Struct({
   source: Schema.Struct({
     url: Schema.String,
@@ -126,21 +174,27 @@ export function methodologyEvaluationKeys(
   return evaluationKeys.filter((key) => evaluations[key] !== undefined);
 }
 export type Snapshot = typeof snapshotSchema.Type;
+export type SnapshotInput = typeof snapshotSchema.Encoded;
 export type Row = typeof row.Type;
+export type RowInput = typeof row.Encoded;
 export type Methodology = typeof methodologySchema.Type;
+export const decodeMethodology = Schema.decodeUnknownSync(methodologySchema);
+const decodeCurrentSnapshot = Schema.decodeUnknownSync(snapshotSchema);
 type LegacySnapshot = typeof legacySnapshotSchema.Type;
 type LegacyRow = typeof legacyRow.Type;
 type LegacyTokens = typeof legacyTokens.Type;
-type EvaluationCost = typeof cost.Type;
+type EvaluationCost = typeof cost.Encoded;
 
+/** Parses current or legacy snapshot data into a fully validated snapshot. */
 export function decodeSnapshot(input: unknown): Snapshot {
-  if (Schema.is(legacySnapshotMarker)(input)) {
-    return upgradeLegacySnapshot(Schema.decodeUnknownSync(legacySnapshotSchema)(input));
-  }
-  return Schema.decodeUnknownSync(snapshotSchema)(input);
+  return decodeCurrentSnapshot(
+    Schema.is(legacySnapshotMarker)(input)
+      ? upgradeLegacySnapshot(Schema.decodeUnknownSync(legacySnapshotSchema)(input))
+      : input,
+  );
 }
 
-function upgradeLegacySnapshot(snapshot: LegacySnapshot): Snapshot {
+function upgradeLegacySnapshot(snapshot: LegacySnapshot): SnapshotInput {
   return {
     source: {
       url: snapshot.source.url,
@@ -152,7 +206,7 @@ function upgradeLegacySnapshot(snapshot: LegacySnapshot): Snapshot {
   };
 }
 
-function upgradeLegacyRow(model: LegacyRow): Row {
+function upgradeLegacyRow(model: LegacyRow): RowInput {
   return {
     slug: model.slug,
     shortName: model.shortName,
@@ -170,8 +224,8 @@ function upgradeLegacyRow(model: LegacyRow): Row {
   };
 }
 
-function upgradeLegacyEvaluations(model: LegacyRow): Row["evaluations"] {
-  const evaluations: Record<string, Row["evaluations"][string]> = {};
+function upgradeLegacyEvaluations(model: LegacyRow): RowInput["evaluations"] {
+  const evaluations: Record<string, RowInput["evaluations"][string]> = {};
   for (const [key, value] of Object.entries(model.canonicalEvalTokenCounts)) {
     evaluations[key] = {
       tokens: {
@@ -209,27 +263,6 @@ function upgradeLegacyCost(model: LegacyRow, counts: LegacyTokens): EvaluationCo
   };
 }
 
-export function validateMethodology(value: Methodology): Methodology {
-  const terminalBenchCount = [
-    value.evaluations.terminalBench40,
-    value.evaluations.terminalBench41,
-  ].filter((evaluation) => evaluation !== undefined).length;
-  if (terminalBenchCount !== 1) {
-    throw new Error("Methodology must contain exactly one Terminal-Bench evaluation");
-  }
-  const evaluations = Object.values(value.evaluations).filter(
-    (evaluation) => evaluation !== undefined,
-  );
-  if (evaluations.some((evaluation) => evaluation.taskCount <= 0 || evaluation.indexWeight < 0)) {
-    throw new Error("Methodology task counts must be positive and weights must be nonnegative");
-  }
-  const weightTotal = evaluations.reduce((sum, evaluation) => sum + evaluation.indexWeight, 0);
-  if (Math.abs(weightTotal - 100) > 0.001) {
-    throw new Error(`Methodology evaluation weights sum to ${weightTotal}, expected 100`);
-  }
-  return value;
-}
-
 export function activeTerminalBenchKey(
   evaluations: Methodology["evaluations"],
 ): "terminalBench40" | "terminalBench41" {
@@ -239,60 +272,4 @@ export function activeTerminalBenchKey(
     throw new Error("Methodology must contain exactly one Terminal-Bench evaluation");
   }
   return hasTerminalBench41 ? "terminalBench41" : "terminalBench40";
-}
-
-function validateRow(model: Row): void {
-  if (
-    model.frontierCode20 < 0 ||
-    model.frontierCode20 > 1 ||
-    (model.terminalBench40 !== null && (model.terminalBench40 < 0 || model.terminalBench40 > 1)) ||
-    (model.terminalBench41 !== null && (model.terminalBench41 < 0 || model.terminalBench41 > 1)) ||
-    (model.omniscience !== null && (model.omniscience < -100 || model.omniscience > 100))
-  )
-    throw new Error(`Invalid benchmark score: ${model.slug}`);
-  if (
-    (model.outputSpeed !== null && model.outputSpeed < 0) ||
-    (model.cacheHitRate !== null && (model.cacheHitRate < 0 || model.cacheHitRate > 1))
-  )
-    throw new Error(`Invalid speed or cache rate: ${model.slug}`);
-  for (const evaluation of Object.values(model.evaluations)) {
-    if (
-      evaluation.tokens.input < 0 ||
-      evaluation.tokens.answer < 0 ||
-      evaluation.tokens.reasoning < 0
-    ) {
-      throw new Error(`Invalid token counts: ${model.slug}`);
-    }
-    if (
-      evaluation.cost !== null &&
-      [
-        evaluation.cost.nonCacheInput,
-        evaluation.cost.cacheRead,
-        evaluation.cost.cacheWrite,
-        evaluation.cost.output,
-      ].some((value) => value < 0)
-    ) {
-      throw new Error(`Invalid evaluation cost: ${model.slug}`);
-    }
-  }
-}
-
-export function validateSnapshot(snapshot: Snapshot): Snapshot {
-  if (snapshot.rows.length === 0) throw new Error("Snapshot has no scored rows");
-  validateMethodology(snapshot.methodology);
-  const terminalBenchKey = activeTerminalBenchKey(snapshot.methodology.evaluations);
-  const slugs = new Set<string>();
-  for (const model of snapshot.rows) {
-    if (!model.slug || slugs.has(model.slug))
-      throw new Error(`Invalid or duplicate model slug: ${model.slug}`);
-    slugs.add(model.slug);
-    validateRow(model);
-  }
-  if (!snapshot.rows.some((model) => (model[terminalBenchKey] ?? null) !== null)) {
-    throw new Error("Catalog has no scores for the active Terminal-Bench evaluation");
-  }
-  if (!snapshot.rows.some((model) => model.evaluations[terminalBenchKey])) {
-    throw new Error("Catalog has no token counts for the active Terminal-Bench evaluation");
-  }
-  return snapshot;
 }

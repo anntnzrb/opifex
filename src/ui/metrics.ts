@@ -1,4 +1,4 @@
-import { score } from "../core/score.ts";
+import { score } from "#src/core/score.ts";
 import { money, tokens } from "./format.ts";
 import type { CostBasis, MetricName, UiPoint, YMetricName } from "./model.ts";
 

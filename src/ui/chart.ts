@@ -1,5 +1,5 @@
 import { classifyPoints, paretoPoints, selectedPoints } from "./model.ts";
-import { frontier as computeFrontier } from "../core/index.ts";
+import { frontier as computeFrontier } from "#src/core/index.ts";
 import type { FilteredPoint, ScoredPoint } from "./model.ts";
 import { metricDefinitions, scoreDefinitions, basisDescriptions } from "./metrics.ts";
 import { metricValue, topScore } from "./model.ts";

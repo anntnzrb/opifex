@@ -9,6 +9,7 @@ async function runBuild(setup: (directory: string) => Promise<void>) {
   const directory = await mkdtemp(join(tmpdir(), "opifex-build-"));
   await cp(join(root, "src"), join(directory, "src"), { recursive: true });
   await cp(join(root, "config"), join(directory, "config"), { recursive: true });
+  await cp(join(root, "package.json"), join(directory, "package.json"));
   await symlink(join(root, "node_modules"), join(directory, "node_modules"), "dir");
   await mkdir(join(directory, "data"));
   await cp(

@@ -3,7 +3,7 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { points } from "./core/points.ts";
 import { elbowTable } from "./core/table.ts";
 import { renderPage } from "./ui/render.ts";
-import { decodeSnapshot, validateSnapshot } from "./source/schema.ts";
+import { decodeSnapshot } from "./source/schema.ts";
 
 await mkdir("data", { recursive: true });
 const snapshots = (
@@ -12,7 +12,7 @@ const snapshots = (
 const latest = snapshots.at(-1);
 if (latest === undefined)
   throw new Error("No snapshot found in data/; run `bun run refresh` first");
-const snapshot = validateSnapshot(decodeSnapshot(await Bun.file(`data/${latest}`).json()));
+const snapshot = decodeSnapshot(await Bun.file(`data/${latest}`).json());
 const data = points(snapshot);
 if (data.length === 0) throw new Error("Snapshot contains no plottable configurations");
 const template = await Bun.file("src/ui/template.html").text();

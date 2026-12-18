@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
-import { request } from "../src/source/request.ts";
+import { request } from "#src/source/request.ts";
 
 test("retries transient HTTP errors but does not retry client errors", async () => {
   let transient = 0;

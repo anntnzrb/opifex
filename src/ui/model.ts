@@ -1,6 +1,6 @@
-import type { points } from "../core/points.ts";
-import { score, sigma } from "../core/score.ts";
-import { frontier, type Level } from "../core/index.ts";
+import type { points } from "#src/core/points.ts";
+import { score, sigma } from "#src/core/score.ts";
+import { frontier, type Level } from "#src/core/index.ts";
 import { money, tokens } from "./format.ts";
 
 export type SnapshotPoint = ReturnType<typeof points>[number];

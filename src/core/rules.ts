@@ -1,10 +1,20 @@
 import { Schema } from "effect";
-import rawRules from "../../config/rules.json";
+import { weight } from "./units.ts";
+import rawRules from "#config/rules.json";
 
 const rulesSchema = Schema.Struct({
-  z: Schema.Finite,
-  minimumScoredPopulationRatio: Schema.Finite,
-  dasWeights: Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite]),
+  z: Schema.Finite.check(Schema.isGreaterThan(0, { message: "z must be greater than 0" })),
+  minimumScoredPopulationRatio: Schema.Finite.check(
+    Schema.isBetween(
+      { minimum: 0, exclusiveMinimum: true, maximum: 1 },
+      { message: "minimumScoredPopulationRatio must be greater than 0 and at most 1" },
+    ),
+  ),
+  dasWeights: Schema.Tuple([weight, weight, weight]).check(
+    Schema.makeFilter(
+      ([fc, tb, om]) => Math.abs(fc + tb + om - 1) <= 1e-10 || "Opifex Score weights must sum to 1",
+    ),
+  ),
   scores: Schema.Struct({
     das: Schema.Tuple([
       Schema.Literal("frontierCode20"),
@@ -14,19 +24,6 @@ const rulesSchema = Schema.Struct({
     coding: Schema.Tuple([Schema.Literal("frontierCode20"), Schema.Literal("terminalBench")]),
   }),
 });
-export function parseRules(input: unknown) {
-  const value = Schema.decodeUnknownSync(rulesSchema)(input);
-  if (value.z <= 0) throw new Error("z must be greater than 0");
-  if (
-    value.dasWeights.some((weight) => weight < 0) ||
-    Math.abs(value.dasWeights.reduce((a, b) => a + b, 0) - 1) > 1e-10
-  ) {
-    throw new Error("Opifex Score weights must be nonnegative and sum to 1");
-  }
-  if (value.minimumScoredPopulationRatio <= 0 || value.minimumScoredPopulationRatio > 1) {
-    throw new Error("minimumScoredPopulationRatio must be greater than 0 and at most 1");
-  }
-  return value;
-}
+export const parseRules = Schema.decodeUnknownSync(rulesSchema);
 export const rules = parseRules(rawRules);
 export const defaultZ = rules.z;

@@ -1,5 +1,5 @@
 import { createElements, type UiElements } from "./dom.ts";
-import { defaultZ } from "../core/rules.ts";
+import { defaultZ } from "#src/core/rules.ts";
 import { createGroups, createPoints, updateYAxis } from "./model.ts";
 import type {
   BasisName,

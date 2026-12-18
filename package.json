@@ -3,6 +3,10 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
+  "imports": {
+    "#config/*": "./config/*",
+    "#src/*": "./src/*"
+  },
   "scripts": {
     "typecheck": "tsc --project tsconfig.json --noEmit",
     "effect:diagnostics": "effect-tsgo diagnostics --project tsconfig.json",

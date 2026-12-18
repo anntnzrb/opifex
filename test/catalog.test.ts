@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { parseMethodology, methodologySourceUrl } from "../src/source/methodology.ts";
-import { decodeSnapshot, validateMethodology, validateSnapshot } from "../src/source/schema.ts";
+import { parseMethodology, methodologySourceUrl } from "#src/source/methodology.ts";
+import { decodeMethodology, decodeSnapshot } from "#src/source/schema.ts";
+import { indexWeight, tasks } from "#src/core/units.ts";
 
 const methodologyHtml = await Bun.file("test/fixtures/aa-methodology-table.html").text();
 const fixtureMethodology = parseMethodology(methodologyHtml, {
@@ -23,13 +24,13 @@ test("rejects duplicate models and invalid benchmark scores", async () => {
   );
   const first = snapshot.rows[0];
   if (!first) throw new Error("Fixture is empty");
-  expect(() => validateSnapshot({ ...snapshot, rows: [first, first] })).toThrow(
+  expect(() => decodeSnapshot({ ...snapshot, rows: [first, first] })).toThrow(
     "duplicate model slug",
   );
-  expect(() => validateSnapshot({ ...snapshot, rows: [{ ...first, frontierCode20: 2 }] })).toThrow(
+  expect(() => decodeSnapshot({ ...snapshot, rows: [{ ...first, frontierCode20: 2 }] })).toThrow(
     "Invalid benchmark score",
   );
-  expect(() => validateSnapshot({ ...snapshot, rows: [{ ...first, cacheHitRate: 1.5 }] })).toThrow(
+  expect(() => decodeSnapshot({ ...snapshot, rows: [{ ...first, cacheHitRate: 1.5 }] })).toThrow(
     "Invalid speed or cache rate",
   );
 });
@@ -50,14 +51,14 @@ test("rejects evaluation data with no data for the active Terminal-Bench version
     ...row,
     terminalBench41: null,
   }));
-  expect(() => validateSnapshot({ ...snapshot, methodology, rows: withoutScoresOrCounts })).toThrow(
+  expect(() => decodeSnapshot({ ...snapshot, methodology, rows: withoutScoresOrCounts })).toThrow(
     "no scores for the active Terminal-Bench evaluation",
   );
   const withoutCounts = snapshot.rows.map((row) => ({
     ...row,
     terminalBench41: 0.5,
   }));
-  expect(() => validateSnapshot({ ...snapshot, methodology, rows: withoutCounts })).toThrow(
+  expect(() => decodeSnapshot({ ...snapshot, methodology, rows: withoutCounts })).toThrow(
     "no token counts for the active Terminal-Bench evaluation",
   );
 });
@@ -70,9 +71,18 @@ test("parses all nine task counts and weights from AA methodology", async () => 
     fetched_at: "2026-10-28T16:00:00Z",
     sha256: Buffer.from(digest).toString("hex"),
   });
-  expect(parsed.evaluations.frontierCode20).toEqual({ taskCount: 132, indexWeight: 15 });
-  expect(parsed.evaluations.terminalBench40).toEqual({ taskCount: 66, indexWeight: 10 });
-  expect(parsed.evaluations.omniscience).toEqual({ taskCount: 3000, indexWeight: 15 });
+  expect(parsed.evaluations.frontierCode20).toEqual({
+    taskCount: tasks.make(132),
+    indexWeight: indexWeight.make(15),
+  });
+  expect(parsed.evaluations.terminalBench40).toEqual({
+    taskCount: tasks.make(66),
+    indexWeight: indexWeight.make(10),
+  });
+  expect(parsed.evaluations.omniscience).toEqual({
+    taskCount: tasks.make(3000),
+    indexWeight: indexWeight.make(15),
+  });
   expect(Object.keys(parsed.evaluations)).toHaveLength(9);
   expect(
     Object.values(parsed.evaluations).reduce((sum, evaluation) => sum + evaluation.indexWeight, 0),
@@ -138,11 +148,11 @@ test("accepts a zero index weight but rejects negative methodology weights", () 
       automationBench: { taskCount: 657, indexWeight: 20 },
     },
   };
-  expect(validateMethodology(zeroWeight)).toMatchObject({
+  expect(decodeMethodology(zeroWeight)).toMatchObject({
     evaluations: { briefcase: { taskCount: 91, indexWeight: 0 } },
   });
   expect(() =>
-    validateMethodology({
+    decodeMethodology({
       ...zeroWeight,
       evaluations: {
         ...zeroWeight.evaluations,

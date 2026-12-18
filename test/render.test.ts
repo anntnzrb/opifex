@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { renderPage } from "../src/ui/render.ts";
+import { renderPage } from "#src/ui/render.ts";
 
 test("inserts scripts and data literally while escaping HTML", () => {
   const html = renderPage(
