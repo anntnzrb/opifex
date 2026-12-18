@@ -32,21 +32,25 @@ function renderFamily(context: UiContext, group: Group, values: readonly ScoredP
   return `<div class="fam"><h3><i class="dot" style="background:${safeColor(group.col)}"></i>${escapeHtml(group.r)}</h3><p class="ss">${heading}</p>${renderChain(result.chain, (point) => point.e)}<div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">${mini}<div class="tscroll" style="flex-basis:230px"><table><tr><th>Level</th><th class="n">Score</th><th class="n">${axis}</th><th class="n">Slope (pts / 10×)</th><th class="n">Gain · σ · cost×</th></tr>${rows}</table></div></div></div>`;
 }
 function familyHeading(result: ElbowAnalysis, context: Readonly<UiContext>): string {
-  if (!result.elbow) return `<span class="m">${escapeHtml(result.why)}</span>`;
-  const label = result.proven
-    ? "Elbow"
-    : result.region.length > 1
-      ? "Elbow region"
-      : result.why.startsWith("no real elbow")
+  if (result.kind === "insufficient") return `<span class="m">${escapeHtml(result.why)}</span>`;
+  const label =
+    result.kind === "proven"
+      ? "Elbow"
+      : result.kind === "top"
         ? "Top level"
-        : "Possible elbow (not proven)";
+        : result.kind === "region"
+          ? "Elbow region"
+          : "Possible elbow (not proven)";
   const entries = result.region
     .map(
       (point) =>
         `<b>${escapeHtml(point.e)} · ${point.s.toFixed(1)} ± ${point.uncertainty.toFixed(1)}${unit(context)} · ${metricDefinitions[context.metric].format(point.axis)}</b>`,
     )
     .join(", ");
-  return `${label}: ${entries} ${renderBadge(result.why, result.proven, result.elbow)}`;
+  return `${label}: ${entries} ${renderBadge(result)}`;
+}
+function inRegion(result: ElbowAnalysis, id: string): boolean {
+  return result.kind !== "insufficient" && result.region.some((item) => item.id === id);
 }
 function familyChart(
   values: readonly ScoredPoint[],
@@ -58,7 +62,7 @@ function familyChart(
   const path = frontierPath(result.fr, scale, color, 2);
   const circles = values
     .map((point) => {
-      const selected = result.region.some((item) => item.id === point.id);
+      const selected = inRegion(result, point.id);
       const fill = result.fid.has(point.id) ? safeColor(color) : "#d4d4d4";
       return `<circle cx="${miniX(point, scale)}" cy="${miniY(point, scale)}" r="${selected ? 7 : 4.5}" fill="${fill}" stroke="${selected ? "#171717" : "#fff"}" stroke-width="${selected ? 2.5 : 1}"><title>${escapeHtml(point.e)}: ${point.s.toFixed(1)}${unit(context)}, ${metricDefinitions[context.metric].format(point.axis)}</title></circle>`;
     })
@@ -84,8 +88,8 @@ function familyRows(
           ? "—"
           : "worse &amp; pricier";
       const gainCell = gain ? stepText(gain) : "—";
-      const selected = result.region.some((item) => item.id === point.id);
-      return `<tr class="${selected ? "sw" : ""} ${result.fid.has(point.id) ? "" : "dom"}"><td>${escapeHtml(point.e)}${result.proven && result.elbow?.id === point.id ? '<span class="sweet">elbow</span>' : ""}</td><td class="n">${point.s.toFixed(1)}${unit(context)}</td><td class="n">${metricDefinitions[context.metric].format(point.axis)}</td><td class="n">${slopeCell}</td><td class="n ${gain?.proven === true ? "ok" : ""}">${gainCell}</td></tr>`;
+      const selected = inRegion(result, point.id);
+      return `<tr class="${selected ? "sw" : ""} ${result.fid.has(point.id) ? "" : "dom"}"><td>${escapeHtml(point.e)}${result.kind === "proven" && result.elbow.id === point.id ? '<span class="sweet">elbow</span>' : ""}</td><td class="n">${point.s.toFixed(1)}${unit(context)}</td><td class="n">${metricDefinitions[context.metric].format(point.axis)}</td><td class="n">${slopeCell}</td><td class="n ${gain?.proven === true ? "ok" : ""}">${gainCell}</td></tr>`;
     })
     .join("");
 }

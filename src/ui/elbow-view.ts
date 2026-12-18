@@ -28,6 +28,12 @@ function renderSelectionElbow(context: UiContext, points: readonly ScoredPoint[]
   <div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">${mini}<div class="tscroll" style="flex-basis:300px"><table><tr><th>Frontier</th><th class="n">Score</th><th class="n">${costLabel}</th><th class="n">Slope (pts / 10×)</th><th class="n" title="Score gain vs the previous frontier configuration · that gain in standard errors · cost multiple. Green = proven at the noise threshold.">Gain · σ · cost×</th></tr>${rows}</table></div></div></div>`;
 }
 
+function inRegion(analysis: ElbowAnalysis, id: string): boolean {
+  return (
+    analysis.kind !== "insufficient" && analysis.region.some((candidate) => candidate.id === id)
+  );
+}
+
 function renderOverallMini(
   points: readonly ScoredPoint[],
   analysis: ElbowAnalysis,
@@ -38,11 +44,11 @@ function renderOverallMini(
   const scale = miniScale(points, width, height, 8);
   const circles = points
     .map((point) => {
-      const inRegion = analysis.region.some((candidate) => candidate.id === point.id);
+      const selected = inRegion(analysis, point.id);
       const isFrontier = analysis.fid.has(point.id);
-      const radius = inRegion ? 7 : isFrontier ? 5 : 3.5;
+      const radius = selected ? 7 : isFrontier ? 5 : 3.5;
       const fill = isFrontier ? safeColor(point.col) : "#d4d4d4";
-      return `<circle cx="${miniX(point, scale)}" cy="${miniY(point, scale)}" r="${radius}" fill="${fill}" stroke="${inRegion ? "#171717" : "#fff"}" stroke-width="${inRegion ? 2.5 : 1}"><title>${escapeHtml(point.label)}: ${point.s.toFixed(1)}${unit(context)}, ${metricDefinitions[context.metric].format(point.axis)}</title></circle>`;
+      return `<circle cx="${miniX(point, scale)}" cy="${miniY(point, scale)}" r="${radius}" fill="${fill}" stroke="${selected ? "#171717" : "#fff"}" stroke-width="${selected ? 2.5 : 1}"><title>${escapeHtml(point.label)}: ${point.s.toFixed(1)}${unit(context)}, ${metricDefinitions[context.metric].format(point.axis)}</title></circle>`;
     })
     .join("");
   const path = frontierPath(analysis.fr, scale, "#171717", 1.6);
@@ -55,10 +61,10 @@ function renderFrontierRows(analysis: ElbowAnalysis, context: Readonly<UiContext
     .map((point, index) => {
       const previous = analysis.fr[index - 1];
       const slope = analysis.slope.get(point.id);
-      const selectedElbow = analysis.proven && analysis.elbow?.id === point.id;
+      const selectedElbow = analysis.kind === "proven" && analysis.elbow.id === point.id;
       const gain = previous ? renderGain(previous, point, context) : '<td class="n">—</td>';
       const slopeCell = slope ? renderSlope(slope.v, maxSlope) : '<td class="n">—</td>';
-      return `<tr class="${analysis.region.some((candidate) => candidate.id === point.id) ? "sw" : ""}"><td><i class="dot" style="background:${escapeHtml(safeColor(point.col))};margin-right:7px"></i>${escapeHtml(point.label)}${selectedElbow ? '<span class="sweet">elbow</span>' : ""}</td><td class="n">${point.s.toFixed(1)} ± ${point.uncertainty.toFixed(1)}${unit(context)}</td><td class="n">${metricDefinitions[context.metric].format(point.axis)}</td>${slopeCell}${gain}</tr>`;
+      return `<tr class="${inRegion(analysis, point.id) ? "sw" : ""}"><td><i class="dot" style="background:${escapeHtml(safeColor(point.col))};margin-right:7px"></i>${escapeHtml(point.label)}${selectedElbow ? '<span class="sweet">elbow</span>' : ""}</td><td class="n">${point.s.toFixed(1)} ± ${point.uncertainty.toFixed(1)}${unit(context)}</td><td class="n">${metricDefinitions[context.metric].format(point.axis)}</td>${slopeCell}${gain}</tr>`;
     })
     .join("");
 }
@@ -79,21 +85,15 @@ function renderSlope(value: number, maximum: number): string {
 }
 
 function renderSelectionHeading(analysis: ElbowAnalysis, context: Readonly<UiContext>): string {
-  const elbow = analysis.elbow;
-  if (!elbow) return renderBadge(analysis.why, analysis.proven, null);
-  const metric = metricDefinitions[context.metric];
-  const score = `${elbow.s.toFixed(1)} ± ${elbow.uncertainty.toFixed(1)}${unit(context)}`;
-  const cost = metric.format(elbow.axis);
-  if (analysis.proven)
-    return `Elbow: <b>${escapeHtml(elbow.label)} · ${score} · ${cost}</b> ${renderBadge(analysis.why, true, elbow)}`;
-  const label =
-    analysis.region.length > 1
-      ? "Elbow region"
-      : analysis.why.startsWith("no real elbow")
-        ? "Top of the frontier"
-        : "Possible elbow (not proven)";
+  const badge = renderBadge(analysis);
+  if (analysis.kind === "insufficient") return badge;
+  if (analysis.kind === "proven")
+    return `Elbow: ${renderPointSummary(analysis.elbow, context)} ${badge}`;
+  if (analysis.kind === "top")
+    return `Top of the frontier: ${renderPointSummary(analysis.top, context)} ${badge}`;
+  const label = analysis.kind === "region" ? "Elbow region" : "Possible elbow (not proven)";
   const region = analysis.region.map((point) => renderPointSummary(point, context)).join(", ");
-  return `${label}: ${region} ${renderBadge(analysis.why, false, elbow)}`;
+  return `${label}: ${region} ${badge}`;
 }
 
 function renderPointSummary(point: Readonly<ScoredPoint>, context: Readonly<UiContext>): string {
@@ -102,15 +102,15 @@ function renderPointSummary(point: Readonly<ScoredPoint>, context: Readonly<UiCo
   return `<b>${escapeHtml(point.label)} · ${score} · ${cost}</b>`;
 }
 
-export function renderBadge(
-  why: string,
-  proven: boolean,
-  elbow: Readonly<ScoredPoint> | null,
-): string {
-  const title = escapeHtml(why);
-  if (!elbow) return `<span class="badge b-no" title="${title}">no elbow</span>`;
-  if (proven) return `<span class="badge b-ok" title="${title}">proven</span>`;
-  const label = why.startsWith("no real elbow") ? "no bend" : "not proven";
+export function renderBadge(analysis: ElbowAnalysis): string {
+  const title = escapeHtml(analysis.why);
+  if (analysis.kind === "proven") return `<span class="badge b-ok" title="${title}">proven</span>`;
+  const label =
+    analysis.kind === "insufficient"
+      ? "no elbow"
+      : analysis.kind === "top"
+        ? "no bend"
+        : "not proven";
   return `<span class="badge b-no" title="${title}">${label}</span>`;
 }
 

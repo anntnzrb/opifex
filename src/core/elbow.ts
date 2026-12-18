@@ -1,20 +1,50 @@
 import { defaultZ } from "./rules.ts";
 import { frontier, provenChain, type Level } from "./index.ts";
 
-interface Candidate {
+export interface Candidate {
   readonly index: number;
   readonly drop: number;
   readonly sigma: number;
 }
-export interface Elbow {
+
+interface ElbowBase {
   readonly front: readonly Level[];
-  readonly chosen: Level | null;
-  readonly ties: readonly Level[];
-  readonly candidate: Candidate | null;
-  readonly proven: boolean;
-  readonly note: string;
   readonly chain: readonly Level[];
 }
+
+export interface InsufficientElbow extends ElbowBase {
+  readonly kind: "insufficient";
+  readonly reason: "single" | "pair";
+}
+
+export interface TopElbow extends ElbowBase {
+  readonly kind: "top";
+  readonly top: Level;
+}
+
+export interface PossibleElbow extends ElbowBase {
+  readonly kind: "possible";
+  readonly chosen: Level;
+  readonly candidate: Candidate;
+  readonly clear: boolean;
+  readonly ties: readonly Level[];
+}
+
+export interface RegionElbow extends ElbowBase {
+  readonly kind: "region";
+  readonly chosen: Level;
+  readonly candidate: Candidate;
+  readonly clear: boolean;
+  readonly ties: readonly [Level, ...Level[]];
+}
+
+export interface ProvenElbow extends ElbowBase {
+  readonly kind: "proven";
+  readonly chosen: Level;
+  readonly candidate: Candidate;
+}
+
+export type Elbow = InsufficientElbow | TopElbow | PossibleElbow | RegionElbow | ProvenElbow;
 
 function candidates(front: readonly Level[]): Candidate[] {
   const result: Candidate[] = [];
@@ -50,29 +80,18 @@ export function elbow(levels: readonly Level[], z = defaultZ): Elbow {
   const chain = provenChain(levels, z);
   if (front.length < 3)
     return {
+      kind: "insufficient",
+      reason: front.length === 1 ? "single" : "pair",
       front,
       chain,
-      chosen: null,
-      ties: [],
-      candidate: null,
-      proven: false,
-      note:
-        front.length === 1
-          ? "only one configuration in the data"
-          : "only 2 non-dominated configurations: no elbow to detect",
     };
   const ranked = candidates(front);
   const candidate = ranked[0];
-  if (!candidate)
-    return {
-      front,
-      chain,
-      chosen: front.at(-1) ?? null,
-      ties: [],
-      candidate: null,
-      proven: false,
-      note: "no real elbow: the curve keeps getting steeper up to the top level",
-    };
+  if (!candidate) {
+    const top = front.at(-1);
+    if (!top) throw new Error("Invalid frontier");
+    return { kind: "top", top, front, chain };
+  }
   const chosen = front[candidate.index];
   if (!chosen) throw new Error("Invalid elbow index");
   const ties = ranked
@@ -82,13 +101,19 @@ export function elbow(levels: readonly Level[], z = defaultZ): Elbow {
       const value = front[item.index];
       return value ? [value] : [];
     });
+  if (candidate.drop > z * candidate.sigma && ties.length === 0)
+    return { kind: "proven", chosen, candidate, front, chain };
+  const clear = candidate.drop > z * candidate.sigma;
+  const first = ties[0];
+  if (first === undefined)
+    return { kind: "possible", chosen, candidate, clear, ties, front, chain };
   return {
+    kind: "region",
+    chosen,
+    candidate,
+    clear,
+    ties: [first, ...ties.slice(1)],
     front,
     chain,
-    chosen,
-    ties,
-    candidate,
-    proven: candidate.drop > z * candidate.sigma && ties.length === 0,
-    note: "",
   };
 }

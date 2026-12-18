@@ -1,5 +1,5 @@
 import { defaultZ } from "./rules.ts";
-import { elbow } from "./elbow.ts";
+import { elbow, type Candidate, type Elbow } from "./elbow.ts";
 import type { Level } from "./index.ts";
 import type { points } from "./points.ts";
 import { score as calculateScore, sigma as calculateSigma } from "./score.ts";
@@ -17,14 +17,26 @@ function level(point: Point, score: "das" | "coding"): Level | null {
 }
 const fmt = (v: Level) =>
   `${v.effort} (${v.score.toFixed(1)} ± ${v.sigma.toFixed(1)}, $${v.cost.toFixed(2)})`;
-function describe(result: ReturnType<typeof elbow>): string {
-  const { chosen, candidate, proven, ties, front } = result;
-  if (!chosen) return front.map((value) => fmt(value)).join(", ");
-  if (!candidate) return `top level: ${fmt(chosen)}`;
-  const drop = `${candidate.drop.toFixed(1)} ± ${candidate.sigma.toFixed(1)}`;
-  if (proven) return `**${fmt(chosen)}**; proven (drop ${drop})`;
-  const region = [chosen, ...ties].toSorted((a, b) => a.cost - b.cost);
-  return `not proven (drop ${drop}); ${region.length > 1 ? "region" : "possible elbow"}: ${region.map((value) => fmt(value)).join(", ")}`;
+function describe(result: Elbow): string {
+  if (result.kind === "insufficient") return result.front.map((value) => fmt(value)).join(", ");
+  if (result.kind === "top") return `top level: ${fmt(result.top)}`;
+  if (result.kind === "proven")
+    return `**${fmt(result.chosen)}**; proven (drop ${dropText(result.candidate)})`;
+  const region = [result.chosen, ...result.ties].toSorted((a, b) => a.cost - b.cost);
+  return `not proven (drop ${dropText(result.candidate)}); ${result.kind === "region" ? "region" : "possible elbow"}: ${region.map((value) => fmt(value)).join(", ")}`;
+}
+function dropText(candidate: Candidate): string {
+  return `${candidate.drop.toFixed(1)} ± ${candidate.sigma.toFixed(1)}`;
+}
+function notes(result: Elbow): string[] {
+  if (result.kind === "top")
+    return ["no real elbow: the curve keeps getting steeper up to the top level"];
+  if (result.kind !== "insufficient") return [];
+  return [
+    result.reason === "single"
+      ? "only one configuration in the data"
+      : "only 2 non-dominated configurations: no elbow to detect",
+  ];
 }
 function chainText(chain: readonly Level[]): string {
   return chain
@@ -48,10 +60,8 @@ function rowText(group: readonly Point[]): string {
   });
   const das = results[0];
   const coding = results[1];
-  const notes = [
-    ...new Set(results.flatMap((result) => (result && result.note !== "" ? [result.note] : []))),
-  ];
-  return `| ${first.c} | ${first.r} | ${das?.front.length ?? "None"}/${group.length} | ${das ? describe(das) : "—"} | ${coding ? describe(coding) : "—"} | ${das ? chainText(das.chain) : "—"} | ${notes.join("; ")} |`;
+  const rowNotes = [...new Set(results.flatMap((result) => (result ? notes(result) : [])))];
+  return `| ${first.c} | ${first.r} | ${das?.front.length ?? "None"}/${group.length} | ${das ? describe(das) : "—"} | ${coding ? describe(coding) : "—"} | ${das ? chainText(das.chain) : "—"} | ${rowNotes.join("; ")} |`;
 }
 export function elbowTable(data: readonly Point[]): string {
   const groups = new Map<string, Point[]>();
