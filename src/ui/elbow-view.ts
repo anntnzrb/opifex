@@ -25,7 +25,7 @@ function renderSelectionElbow(context: UiContext, points: readonly ScoredPoint[]
   const heading = renderSelectionHeading(analysis, context);
   const costLabel = context.metric === "cost" ? "$/task" : "Tokens";
   context.elements.elbowAll.innerHTML = `<div class="fam"><h3>${points.length} selected configurations</h3><p class="ss">${heading}</p>${renderChain(analysis.chain, (point) => point.label)}
-  <div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">${mini}<table style="flex:1;min-width:300px"><tr><th>Frontier</th><th class="n">Score</th><th class="n">${costLabel}</th><th class="n">Slope (pts / 10×)</th><th class="n" title="Score gain vs the previous frontier configuration · that gain in standard errors · cost multiple. Green = proven at the noise threshold.">Gain · σ · cost×</th></tr>${rows}</table></div></div>`;
+  <div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">${mini}<div class="tscroll" style="flex-basis:300px"><table><tr><th>Frontier</th><th class="n">Score</th><th class="n">${costLabel}</th><th class="n">Slope (pts / 10×)</th><th class="n" title="Score gain vs the previous frontier configuration · that gain in standard errors · cost multiple. Green = proven at the noise threshold.">Gain · σ · cost×</th></tr>${rows}</table></div></div></div>`;
 }
 
 function renderOverallMini(
@@ -46,7 +46,7 @@ function renderOverallMini(
     })
     .join("");
   const path = frontierPath(analysis.fr, scale, "#171717", 1.6);
-  return `<svg width="100%" style="max-width:${width}px;flex:none" viewBox="0 0 ${width} ${height}">${path}${circles}</svg>`;
+  return `<svg class="mini" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${path}${circles}</svg>`;
 }
 
 function renderFrontierRows(analysis: ElbowAnalysis, context: Readonly<UiContext>): string {

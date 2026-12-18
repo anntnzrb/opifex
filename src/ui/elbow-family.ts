@@ -29,7 +29,7 @@ function renderFamily(context: UiContext, group: Group, values: readonly ScoredP
   const rows = familyRows(values, result, context);
   const heading = familyHeading(result, context);
   const axis = context.metric === "cost" ? "$/task" : "Tokens";
-  return `<div class="fam"><h3><i class="dot" style="background:${safeColor(group.col)}"></i>${escapeHtml(group.r)}</h3><p class="ss">${heading}</p>${renderChain(result.chain, (point) => point.e)}<div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">${mini}<table style="flex:1;min-width:230px"><tr><th>Level</th><th class="n">Score</th><th class="n">${axis}</th><th class="n">Slope (pts / 10×)</th><th class="n">Gain · σ · cost×</th></tr>${rows}</table></div></div>`;
+  return `<div class="fam"><h3><i class="dot" style="background:${safeColor(group.col)}"></i>${escapeHtml(group.r)}</h3><p class="ss">${heading}</p>${renderChain(result.chain, (point) => point.e)}<div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">${mini}<div class="tscroll" style="flex-basis:230px"><table><tr><th>Level</th><th class="n">Score</th><th class="n">${axis}</th><th class="n">Slope (pts / 10×)</th><th class="n">Gain · σ · cost×</th></tr>${rows}</table></div></div></div>`;
 }
 function familyHeading(result: ElbowAnalysis, context: Readonly<UiContext>): string {
   if (!result.elbow) return `<span class="m">${escapeHtml(result.why)}</span>`;
@@ -63,7 +63,7 @@ function familyChart(
       return `<circle cx="${miniX(point, scale)}" cy="${miniY(point, scale)}" r="${selected ? 7 : 4.5}" fill="${fill}" stroke="${selected ? "#171717" : "#fff"}" stroke-width="${selected ? 2.5 : 1}"><title>${escapeHtml(point.e)}: ${point.s.toFixed(1)}${unit(context)}, ${metricDefinitions[context.metric].format(point.axis)}</title></circle>`;
     })
     .join("");
-  return `<svg width="230" height="120" viewBox="0 0 230 120" style="flex:none">${path}${circles}</svg>`;
+  return `<svg class="mini" width="230" height="120" viewBox="0 0 230 120">${path}${circles}</svg>`;
 }
 function familyRows(
   values: readonly ScoredPoint[],
