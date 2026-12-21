@@ -1,3 +1,4 @@
+import { assertCoverage, health } from "#src/source/population.ts";
 import { expect, test } from "bun:test";
 import { evaluationApiSlugs, makeSnapshot } from "#src/source/catalog.ts";
 import { parseMethodology, methodologySourceUrl } from "#src/source/methodology.ts";
@@ -180,4 +181,25 @@ test("rejects negative evaluation token counts", () => {
       methodology41,
     ),
   ).toThrow("Invalid token counts");
+});
+
+test("rejects incomplete payloads and detects a broken score join with all FrontierCode rows intact", () => {
+  const data = payloads(methodology41, {
+    frontierCode20: [apiRow("one"), apiRow("two", { slug: "another" })],
+    terminalBench41: [apiRow("one"), apiRow("two")],
+    omniscience: [apiRow("one"), apiRow("two")],
+  });
+  const previous = health(makeSnapshot(data, source, methodology41));
+  const current = health(
+    makeSnapshot(
+      { ...data, omniscience: [apiRow("one"), apiRow("unmatched")] },
+      source,
+      methodology41,
+    ),
+  );
+  expect(() => {
+    assertCoverage(current, previous, 0.5);
+  }).toThrow("Omniscience score");
+  const { omniscience: _missing, ...partial } = data;
+  expect(() => makeSnapshot(partial, source, methodology41)).toThrow("missing: omniscience");
 });

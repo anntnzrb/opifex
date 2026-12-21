@@ -2,11 +2,10 @@ import { Effect, Schema } from "effect";
 import { mkdir } from "node:fs/promises";
 import { request } from "./source/request.ts";
 import { evaluationApiUrl, makeSnapshot } from "./source/catalog.ts";
-import { points } from "./core/points.ts";
 import { rules } from "./core/rules.ts";
 import { methodologySourceUrl, parseMethodology } from "./source/methodology.ts";
 import { decodeSnapshot, methodologyEvaluationKeys, type EvaluationKey } from "./source/schema.ts";
-import { assertMinimumScoredPopulation } from "./source/population.ts";
+import { health, assertCoverage } from "./source/population.ts";
 import { publishSnapshot } from "./source/snapshot-file.ts";
 
 class RefreshError extends Schema.TaggedError<RefreshError, { readonly brand: unique symbol }>()(
@@ -95,7 +94,8 @@ const download = Effect.gen(function* () {
 const program = Effect.gen(function* () {
   const checkOnly = Bun.argv.includes("--check");
   const snapshot = yield* download;
-  if (points(snapshot).length === 0)
+  const current = health(snapshot);
+  if (current.plottable === 0)
     return yield* new RefreshError({
       message: "Catalog contains no plottable models",
       cause: null,
@@ -113,14 +113,10 @@ const program = Effect.gen(function* () {
   if (previous !== null) {
     yield* Effect.try({
       try: () => {
-        assertMinimumScoredPopulation(
-          snapshot.rows.length,
-          previous.rows.length,
-          rules.minimumScoredPopulationRatio,
-        );
+        assertCoverage(current, health(previous), rules.minimumScoredPopulationRatio);
       },
       catch: (cause) =>
-        new RefreshError({ message: "AA scored model population dropped unexpectedly", cause }),
+        new RefreshError({ message: "AA model coverage dropped unexpectedly", cause }),
     });
   }
   if (checkOnly) {

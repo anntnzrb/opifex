@@ -28,7 +28,8 @@ jobs:
       # The recorded snapshot is the population baseline for the refresh check.
       # A failed refresh stops the run and leaves the last deployment online.
       - run: mkdir -p data && cp test/fixtures/aa-snapshot-2026-10-28.json data/
-      - run: bun run refresh
+      - name: Refresh and validate AA data
+        run: bun run refresh 2> >(tee refresh.log >&2)
       - id: pages
         uses: actions/configure-pages@v6
       # Scheduled runs deploy only when the AA evaluation data or methodology changed
@@ -39,15 +40,32 @@ jobs:
           SITE: ${{ steps.pages.outputs.base_url }}
         run: |
           latest=$(ls data/aa-snapshot-*.json | sort | tail -n 1)
-          version=$(jq -r '[.source.data_sha256, .methodology.source.sha256] | join(" ")' "$latest")
-          live=$(curl -fsSL "$SITE/version.txt?t=$(date +%s)" || true)
-          if [ "$EVENT" = schedule ] && [ "$live" = "$version" ]; then
-            echo "AA data unchanged; skipping deploy."
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
-          fi
-          mkdir -p site && echo "$version" > site/version.txt
+          fetch_live() {
+            curl -sSL --retry 2 --max-time 30 -o "$1" -w '%{http_code}' "$SITE/$1?t=$(date +%s)"
+          }
+          status=$(fetch_live version.txt)
+          case "$status" in
+            200) live=$(cat version.txt); test -n "$live" ;;
+            404) live="" ;;
+            *) echo "version.txt returned HTTP $status"; exit 1 ;;
+          esac
+          status=$(fetch_live health.json)
+          case "$status" in
+            200) baseline=(health.json) ;;
+            404) baseline=() ;;
+            *) echo "health.json returned HTTP $status"; exit 1 ;;
+          esac
+          bun run src/pages.ts "$latest" "$EVENT" "$live" "${baseline[@]}" >> "$GITHUB_OUTPUT" 2> >(tee coverage.log >&2)
+      - if: failure()
+        name: Summarize refresh errors
+        run: |
+          for log in refresh.log coverage.log; do
+            if [ -s "$log" ]; then
+              echo '<pre>' >> "$GITHUB_STEP_SUMMARY"
+              sed -n '/error:/p' "$log" | head -c 4000 | sed 's/\&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g' >> "$GITHUB_STEP_SUMMARY"
+              echo '</pre>' >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
       - if: steps.compare.outputs.deploy == 'true'
         run: bun run build
       - if: steps.compare.outputs.deploy == 'true'
