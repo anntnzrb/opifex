@@ -164,3 +164,40 @@ test("accepts a zero index weight but rejects negative methodology weights", () 
     }),
   ).toThrow("weights must be nonnegative");
 });
+
+const parse = (html: string) => parseMethodology(html, fixtureMethodology.source);
+
+test("cosmetic label and table variations preserve methodology", () => {
+  const baseline = parse(methodologyHtml.replace("AutomationBench-AA", "AutomationBench-AA 1.5"));
+  for (const dash of ["-", "‐", "‑", "–"]) {
+    for (const prefix of ["", "v", "V"]) {
+      for (const gap of ["  ", "&nbsp;", "<br>"]) {
+        const label = `AUTOMATIONBENCH${dash}aa${gap}<strong>${prefix}1.5</strong>`;
+        expect(parse(methodologyHtml.replace("AutomationBench-AA", label))).toEqual(baseline);
+      }
+    }
+  }
+  const rows = methodologyHtml.match(/<tr\b[\s\S]*?<\/tr>/giu) ?? [];
+  const reordered = [rows[0], ...rows.slice(1).toReversed()].join("");
+  expect(parse(`<table>${reordered}</table>`)).toEqual(fixtureMethodology);
+  // Swap Questions and Repeats in the header and every data row.
+  const swapped = methodologyHtml.replaceAll(/<tr\b[\s\S]*?<\/tr>/giu, (row) => {
+    const cells = row.match(/<t[dh]\b[\s\S]*?<\/t[dh]>/giu) ?? [];
+    const pair = cells.slice(-7, -5);
+    return row.replace(pair.join(""), pair.toReversed().join(""));
+  });
+  expect(swapped).not.toBe(methodologyHtml);
+  expect(parse(swapped)).toEqual(fixtureMethodology);
+});
+
+test("rejects ambiguous counts, duplicate rows and unknown versions with diagnostics", () => {
+  for (const count of ["657.5 tasks", "657–700 tasks", "6,5,7 tasks", "657 tasks plus 2", "0"]) {
+    expect(() => parse(methodologyHtml.replace("657 tasks", count))).toThrow("invalid task count");
+  }
+  const duplicate = methodologyHtml.replace("GDP.pdf", "AutomationBench-AA V1.5");
+  expect(() => parse(duplicate)).toThrow("duplicate evaluation");
+  const changed = methodologyHtml.replace("AutomationBench-AA", "AutomationBench-AA v1.6");
+  expect(() => parse(changed)).toThrow(
+    /missing evaluations: automationBench.*AutomationBench-AA v1\.6/u,
+  );
+});

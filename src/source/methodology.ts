@@ -19,12 +19,18 @@ const evaluationNames = {
   omniscience: "AA-Omniscience v1.1",
   hleDiamond: "HLE-Diamond",
 } as const satisfies Record<(typeof evaluationKeys)[number], string>;
+function normalizeName(name: string): string {
+  return name
+    .toLowerCase()
+    .replaceAll(/[‐‑‒–−]/gu, "-")
+    .replace(/ v(?=\d)/u, " ");
+}
+
 const evaluationByName = new Map<string, (typeof evaluationKeys)[number]>([
-  ...evaluationKeys.map((key) => [evaluationNames[key], key] as const),
-  ["FrontierCode 2.0", "frontierCode20"],
-  ["AutomationBench-AA 1.5", "automationBench"],
-  ["AutomationBench-AA v1.5", "automationBench"],
-  ["GDP.pdf v1.1", "gdpPdf"],
+  ...evaluationKeys.map((key) => [normalizeName(evaluationNames[key]), key] as const),
+  ["frontiercode 2.0", "frontierCode20"],
+  ["automationbench-aa 1.5", "automationBench"],
+  ["gdp.pdf 1.1", "gdpPdf"],
 ]);
 
 function text(html: string): string {
@@ -51,6 +57,8 @@ function cells(row: string, tag: "td" | "th"): readonly string[] {
 }
 
 interface Columns {
+  readonly width: number;
+  readonly category: number;
   readonly evaluation: number;
   readonly questions: number;
   readonly weighting: number;
@@ -81,28 +89,34 @@ function columnsOf(table: string): Columns {
       "AA methodology table is missing Evaluation, Questions, or Intelligence Index Weighting columns",
     );
   }
-  return { evaluation, questions, weighting };
+  return {
+    width: headers.length,
+    category: headers.indexOf("Category"),
+    evaluation,
+    questions,
+    weighting,
+  };
 }
 
 function evaluationFromRow(
-  row: string,
+  values: readonly string[],
   columns: Columns,
 ): { readonly name: string; readonly key: string; readonly data: EvaluationData } | null {
-  const values = cells(row, "td");
-  const nameIndex = values.findIndex((value) => evaluationByName.has(value));
-  if (nameIndex < 0) return null;
-  const name = values[nameIndex];
+  const name = values[columns.evaluation];
   if (name === undefined) return null;
-  const key = evaluationByName.get(name);
+  const key = evaluationByName.get(normalizeName(name));
   if (key === undefined) return null;
 
-  const columnShift = nameIndex - columns.evaluation;
-  const taskText = values[nameIndex + columns.questions - columns.evaluation];
-  const weightText = values[columns.weighting + columnShift];
-  const taskMatch = taskText?.match(/^([\d,]+)/u);
-  const weightMatch = weightText?.match(/^([\d.]+)%$/u);
+  const taskText = values[columns.questions];
+  const weightText = values[columns.weighting];
+  const taskMatch = taskText?.match(
+    /^([1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?: tasks?(?: across \d+ (?:scenarios|domains))?| \((?:\d+ domains|hard subset of \d+|\d+ reasoning, \d+ knowledge)\))?$/iu,
+  );
+  const weightMatch = weightText?.match(/^(\d+(?:\.\d+)?)%$/u);
   if (!taskMatch || !weightMatch) {
-    throw new Error(`AA methodology has invalid task count or index weight for ${name}`);
+    throw new Error(
+      `AA methodology has invalid task count or index weight for ${name}: ${taskText?.slice(0, 100)} / ${weightText?.slice(0, 100)}`,
+    );
   }
   const taskCount = Number(taskMatch[1]?.replaceAll(",", ""));
   const indexWeight = Number(weightMatch[1]);
@@ -112,10 +126,7 @@ function evaluationFromRow(
   return { name, key, data: { taskCount, indexWeight } };
 }
 
-export function parseMethodology(
-  html: string,
-  source: { readonly url: string; readonly fetched_at: string; readonly sha256: string },
-): Methodology {
+function readTable(html: string) {
   let selectedTable: string | undefined;
   for (const match of html.matchAll(/<table\b[\s\S]*?<\/table>/giu)) {
     const candidate = match[0] ?? "";
@@ -128,16 +139,34 @@ export function parseMethodology(
     throw new Error("AA methodology page has no Intelligence Index evaluation table");
   const columns = columnsOf(selectedTable);
   const found = new Map<string, EvaluationData>();
+  const unknown: string[] = [];
   for (const row of selectedTable.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/giu)) {
     const body = row[1] ?? "";
-    if (!body.includes("<td")) continue;
-    const evaluation = evaluationFromRow(body, columns);
-    if (evaluation === null) continue;
+    const raw = cells(body, "td");
+    // AA omits the category cell on subsequent rows of a rowspan.
+    const values =
+      raw.length === columns.width - 1 && columns.category >= 0
+        ? raw.toSpliced(columns.category, 0, "")
+        : raw;
+    if (values.length === 0) continue;
+    const evaluation = evaluationFromRow(values, columns);
+    if (evaluation === null) {
+      unknown.push(values[columns.evaluation]?.slice(0, 100) ?? "(missing label)");
+      continue;
+    }
     if (found.has(evaluation.key))
       throw new Error(`AA methodology contains duplicate evaluation ${evaluation.name}`);
     found.set(evaluation.key, evaluation.data);
   }
 
+  return { found, unknown };
+}
+
+export function parseMethodology(
+  html: string,
+  source: { readonly url: string; readonly fetched_at: string; readonly sha256: string },
+): Methodology {
+  const { found, unknown } = readTable(html);
   const hasTerminalBench40 = found.has("terminalBench40");
   const hasTerminalBench41 = found.has("terminalBench41");
   if (hasTerminalBench40 && hasTerminalBench41) {
@@ -145,19 +174,36 @@ export function parseMethodology(
   }
   // Optional evaluations need no presence check: an unrecognized replacement leaves the
   // weights short of 100%, which decodeMethodology rejects.
-  const missing: string[] = evaluationKeys.filter(
+  const missingKeys = evaluationKeys.filter(
     (key) => optionalEvaluationKeys[key] !== true && !found.has(key),
   );
-  if (!hasTerminalBench40 && !hasTerminalBench41) missing.push("terminalBench");
+  const missing: string[] = [...missingKeys];
+  const expected: string[] = [];
+  for (const [name, key] of evaluationByName) {
+    if (missingKeys.includes(key)) expected.push(name);
+  }
+  if (!hasTerminalBench40 && !hasTerminalBench41) {
+    missing.push("terminalBench");
+    expected.push(evaluationNames.terminalBench40, evaluationNames.terminalBench41);
+  }
+  const detail =
+    unknown.length > 0 ? `; unrecognized labels: ${unknown.slice(0, 10).join(", ")}` : "";
   if (missing.length > 0)
-    throw new Error(`AA methodology is missing evaluations: ${missing.join(", ")}`);
+    throw new Error(
+      `AA methodology is missing evaluations: ${missing.join(", ")}; expected: ${expected.join(", ")}${detail}`,
+    );
   const evaluations = Object.fromEntries(
     evaluationKeys.flatMap((key) => {
       const value = found.get(key);
       return value === undefined ? [] : [[key, value] as const];
     }),
   );
-  return decodeMethodology({ source, evaluations });
+  try {
+    return decodeMethodology({ source, evaluations });
+  } catch (cause) {
+    if (!detail) throw cause;
+    throw new Error(`${String(cause)}${detail}`, { cause });
+  }
 }
 
 export const methodologySourceUrl = methodPage;
