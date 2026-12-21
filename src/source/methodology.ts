@@ -23,6 +23,7 @@ const evaluationByName = new Map<string, (typeof evaluationKeys)[number]>([
   ...evaluationKeys.map((key) => [evaluationNames[key], key] as const),
   ["FrontierCode 2.0", "frontierCode20"],
   ["AutomationBench-AA 1.5", "automationBench"],
+  ["AutomationBench-AA v1.5", "automationBench"],
   ["GDP.pdf v1.1", "gdpPdf"],
 ]);
 

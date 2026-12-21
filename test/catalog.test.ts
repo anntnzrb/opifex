@@ -128,6 +128,8 @@ test("parses the AutomationBench 1.5 and GDP.pdf v1.1 renames and FrontierPhysic
   });
   expect(parsed.evaluations).not.toHaveProperty("critptAgenticHard");
   expect(Object.keys(parsed.evaluations)).toHaveLength(9);
+  const prefixed = updated.replace("AutomationBench-AA 1.5", "AutomationBench-AA v1.5");
+  expect(parseMethodology(prefixed, fixtureMethodology.source)).toEqual(parsed);
   const unknownReplacement = updated.replace("FrontierPhysics", "FrontierChemistry");
   expect(() => parseMethodology(unknownReplacement, fixtureMethodology.source)).toThrow("sum to");
 });
